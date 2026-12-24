@@ -50,7 +50,7 @@ public final class MikuMd2htmlCli {
             + "  --lang <tag>             Set the document language (default: ja).\n"
             + "  --asset-root <directory> Allow local image files under this directory.\n"
             + "  --image-mode <mode>      reference (default) or embed local raster images.\n"
-            + "  --theme <name>           default, ember, or harbor (default: default).\n"
+            + "  --theme <name>           default, ember, harbor, or tint (default: default).\n"
             + "  --no-toc                 Omit the generated table of contents.\n"
             + "  --preserve-front-matter  Include source YAML in an HTML head comment.\n"
             + "  --toc-depth <n>           Include headings through level n (1–6, default: 6).\n"

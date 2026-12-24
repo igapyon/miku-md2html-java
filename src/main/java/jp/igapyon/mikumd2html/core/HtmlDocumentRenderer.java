@@ -32,6 +32,9 @@ public final class HtmlDocumentRenderer {
         articleContent = HtmlStructuralWhitespace.normalizeArticle(articleContent);
 
         String css = readResource("theme.css").trim();
+        if (!"default".equals(theme)) {
+            css += "\n\n" + readResource(theme + ".css").trim();
+        }
         String script = "\n" + readResource("viewer.js").trim() + "\n";
         if (articleContent.contains("<code data-miku-code-language=\"")) {
             script += readResource("highlight.js").trim() + "\n";

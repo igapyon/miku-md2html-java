@@ -2,7 +2,7 @@
 
 ## Current Stage
 
-The Java artifact version and current compatibility target are both `0.7.3`.
+The Java artifact version and current compatibility target are both `0.7.4`.
 See the [0.7.2 follow-up](upstream-v0.7.2-followup-plan.md) for verification
 and remaining work. The older Node v0.4.0 outputs under
 `src/test/resources/parity/v0.4.0/expected/` are historical regression fixtures.

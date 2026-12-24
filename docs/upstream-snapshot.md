@@ -1,8 +1,8 @@
 # Upstream Snapshot
 
 - Repository: <https://github.com/igapyon/miku-md2html>
-- Current compatibility target: Node `0.7.3` at `e42f10393cff69d8733a46b8901448400dce386b`.
-- Java product artifact version: `0.7.3`. See the [0.7.3 comparison procedure](development.md) and [remaining migration items](remaining-migration-items.md).
+- Current compatibility target: Node `0.7.4` at `17564b3277a744210f5e9496b7eb36bf629feef8`.
+- Java product artifact version: `0.7.4`. See the [0.7.4 comparison procedure](development.md) and [remaining migration items](remaining-migration-items.md).
 - Historical verification for 0.7.2 is in the [0.7.2 follow-up plan](upstream-v0.7.2-followup-plan.md).
 - Local source/oracle checkout: `../miku-md2html`.
 

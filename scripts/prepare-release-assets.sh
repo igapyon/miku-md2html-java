@@ -49,6 +49,9 @@ dist_source="target/${artifact_id}-${version}-dist.zip"
 for entry in \
   'jp/igapyon/mikumd2html/cli/MikuMd2htmlCli.class' \
   'jp/igapyon/mikumd2html/viewer/theme.css' \
+  'jp/igapyon/mikumd2html/viewer/ember.css' \
+  'jp/igapyon/mikumd2html/viewer/harbor.css' \
+  'jp/igapyon/mikumd2html/viewer/tint.css' \
   'jp/igapyon/mikumd2html/viewer/viewer.js' \
   'com/vladsch/flexmark/parser/Parser.class' \
   'org/jsoup/Jsoup.class' \

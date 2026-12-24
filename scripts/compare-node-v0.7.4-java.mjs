@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 
 const [bundle, jar] = process.argv.slice(2);
 if (!bundle || !jar) {
-  throw new Error('Usage: node scripts/compare-node-v0.7.3-java.mjs <node-bundle> <java-jar>');
+  throw new Error('Usage: node scripts/compare-node-v0.7.4-java.mjs <node-bundle> <java-jar>');
 }
 const node = [process.execPath, resolve(bundle)];
 const java = ['java', '-jar', resolve(jar)];
@@ -27,16 +27,16 @@ function viewer(html, element) {
 }
 
 try {
-  assert.match(run(node, ['--version']).toString('utf8'), /^miku-md2html 0\.7\.3\n$/);
+  assert.match(run(node, ['--version']).toString('utf8'), /^miku-md2html 0\.7\.4\n$/);
   const javaVersion = run(java, ['--version']).toString('utf8').trim().split(' ').pop();
   const nodeHelp = run(node, ['--help']);
-  assert.equal(javaVersion, '0.7.3');
+  assert.equal(javaVersion, '0.7.4');
   const javaHelp = run(java, ['--help']);
-  const expectedTitle = Buffer.from('miku-md2html 0.7.3\n');
+  const expectedTitle = Buffer.from('miku-md2html 0.7.4\n');
   assert.deepEqual(nodeHelp.subarray(0, nodeHelp.indexOf(10) + 1), expectedTitle, 'Node help title');
   assert.deepEqual(javaHelp.subarray(0, javaHelp.indexOf(10) + 1), expectedTitle, 'Java help title');
   const javaBody = javaHelp.subarray(javaHelp.indexOf(10) + 1).toString('utf8')
-    .replaceAll(`java -jar miku-md2html-java-${javaVersion}.jar`, 'node miku-md2html-0.7.3.mjs');
+    .replaceAll(`java -jar miku-md2html-java-${javaVersion}.jar`, 'node miku-md2html-0.7.4.mjs');
   const javaHighlightNotice = [
     'Viewing:',
     '  The Java viewer highlights recognized Markdown code fences offline when',
@@ -53,6 +53,7 @@ try {
     ['default', [], [1, 2, 3]],
     ['ember', ['--theme=ember'], [1, 2, 3]],
     ['harbor', ['--theme', 'harbor'], [1, 2, 3]],
+    ['tint', ['--theme', 'tint'], [1, 2, 3]],
     ['limited', ['--toc-depth=2', '--preserve-front-matter'], [1, 2]],
     ['hidden', ['--toc-depth', '2', '--no-toc'], []],
   ]) {
@@ -182,7 +183,7 @@ try {
     return { ids, links };
   });
   assert.deepEqual(footnotes[0], footnotes[1], 'footnote destinations and accessible link names');
-  console.log('Node 0.7.3 / Java comparison passed, including tables and repeated footnote links.');
+  console.log('Node 0.7.4 / Java comparison passed, including tables and repeated footnote links.');
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

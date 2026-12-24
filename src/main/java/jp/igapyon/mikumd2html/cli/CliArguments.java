@@ -58,7 +58,7 @@ public final class CliArguments {
         String lang = values.get("--lang");
         if (lang != null && !lang.trim().matches("[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*")) throw new CliUsageException("--lang must be an ASCII language tag such as ja or en-US.");
         String theme = values.getOrDefault("--theme", "default");
-        if (!"default".equals(theme) && !"ember".equals(theme) && !"harbor".equals(theme)) throw new CliUsageException("--theme must be default, ember, or harbor.");
+        if (!"default".equals(theme) && !"ember".equals(theme) && !"harbor".equals(theme) && !"tint".equals(theme)) throw new CliUsageException("--theme must be default, ember, harbor, or tint.");
         String imageMode = values.containsKey("--image-mode") ? values.get("--image-mode") : "reference";
         if (!"reference".equals(imageMode) && !"embed".equals(imageMode)) throw new CliUsageException("--image-mode must be reference or embed.");
         String maxText = values.containsKey("--max-output-mib") ? values.get("--max-output-mib") : "100";
