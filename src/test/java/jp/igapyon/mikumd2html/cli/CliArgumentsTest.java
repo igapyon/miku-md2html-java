@@ -25,7 +25,7 @@ class CliArgumentsTest {
 
     @Test void validatesThemeSelection() throws Exception {
         assertEquals("default", CliArguments.parse(new String[] { "guide.md", "--out", "a.html" }).theme);
-        for (String theme : new String[] { "default", "ember", "harbor" }) {
+        for (String theme : new String[] { "default", "ember", "harbor", "tint" }) {
             assertEquals(theme, CliArguments.parse(new String[] { "guide.md", "--out", "a.html", "--theme=" + theme }).theme);
         }
         assertThrows(CliUsageException.class, () -> CliArguments.parse(new String[] { "guide.md", "--out", "a.html", "--theme", "invalid" }));

@@ -29,8 +29,8 @@ public final class MarkdownConverter {
         if (langOverride != null && !LANGUAGE.matcher(langOverride).matches()) {
             Diagnostics.add(diagnostics, "error", "E_OPTIONS", "Language must be a supported ASCII language tag.", null, null);
         }
-        if (!"default".equals(options.getTheme()) && !"ember".equals(options.getTheme()) && !"harbor".equals(options.getTheme())) {
-            Diagnostics.add(diagnostics, "error", "E_OPTIONS", "theme must be default, ember, or harbor.", null, null);
+        if (!"default".equals(options.getTheme()) && !"ember".equals(options.getTheme()) && !"harbor".equals(options.getTheme()) && !"tint".equals(options.getTheme())) {
+            Diagnostics.add(diagnostics, "error", "E_OPTIONS", "theme must be default, ember, harbor, or tint.", null, null);
         }
         if (!"reference".equals(imageMode) && !"embed".equals(imageMode)) {
             Diagnostics.add(diagnostics, "error", "E_OPTIONS", "imageMode must be reference or embed.", null, null);

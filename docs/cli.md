@@ -1,11 +1,11 @@
 # CLI Reference
 
-The Java artifact is version `0.7.3` and follows the Node 0.7.3 CLI contract.
+The Java artifact is version `0.7.4` and follows the Node 0.7.4 CLI contract.
 The Java help uses JAR invocation syntax and documents the browser-side
 highlighting behavior.
 
 ```text
-java -jar miku-md2html-java-0.7.3.jar <input.md> --out <output.html> [options]
+java -jar miku-md2html-java-0.7.4.jar <input.md> --out <output.html> [options]
 ```
 
 Options:
@@ -44,7 +44,7 @@ usage errors, and 3 for unexpected internal errors.
 
 ## Themes
 
-Use `--theme default`, `--theme ember`, or `--theme harbor` to select the output theme. The default is `default`. Harbor uses a white background even when the system is set to dark mode.
+Use `--theme default`, `--theme ember`, `--theme harbor`, or `--theme tint` to select the output theme. The default is `default`. Output embeds the shared CSS and only the selected theme override. Harbor uses a white background even when the system is set to dark mode.
 
 ## Code highlighting
 
@@ -52,7 +52,7 @@ Recognized Markdown fences are highlighted by bundled highlight.js in the
 viewer, with no network access required. Code stays readable as plain text
 with JavaScript disabled, for unknown languages, or when a block exceeds
 256 KiB or the remaining 1 MiB document budget. Raw HTML code is not
-highlighted. Node 0.7.3 instead inserts highlighted spans during conversion.
+highlighted. Node 0.7.4 instead inserts highlighted spans during conversion.
 
 ## Output publication
 

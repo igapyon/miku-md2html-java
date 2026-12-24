@@ -1,11 +1,14 @@
 # TODO
 
-## Node 0.7.2 follow-up
+## Current compatibility target
 
-The Java artifact and upstream compatibility target are now `0.7.3`.
-See the [follow-up plan](docs/upstream-v0.7.2-followup-plan.md) for the pinned
-upstream commit and the [migration status](docs/remaining-migration-items.md)
-for verification and known differences.
+The Java artifact and Node compatibility target are both `0.7.4`.
+See the [upstream snapshot](docs/upstream-snapshot.md) for the pinned commit
+and [migration status](docs/remaining-migration-items.md) for verification and known differences.
+
+## Node 0.7.2 follow-up history
+
+The [0.7.2 follow-up plan](docs/upstream-v0.7.2-followup-plan.md) records the earlier comparison baseline. Open items still apply.
 
 - [x] Port TOC depth, front matter comments, and the Default, Ember, and Harbor themes.
 - [x] Align CLI help and document browser-side syntax highlighting.
