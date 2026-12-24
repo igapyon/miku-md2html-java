@@ -1,13 +1,14 @@
 # Upstream CLI Mapping
 
 The option names, single-input contract, defaults, stdout/stderr roles, and
-exit-code classes follow upstream Node 0.7.2. The Java executable uses JAR
+exit-code classes follow upstream Node 0.7.3. The Java executable uses JAR
 invocation syntax and documents browser-side syntax highlighting.
 
 | Upstream option / behavior | Java implementation | Status / difference |
 | --- | --- | --- |
 | `<input.md>` plus required `--out <output.html>` | `CliArguments`, `FileConversion` | Implemented; `.md` and `.markdown` input accepted. |
 | `--title`, `--lang`, `--asset-root` | `CliOptions`, `LocalAssetResolver` | Implemented with same option names and intent. |
+| `--theme` | `CliOptions`, `HtmlDocumentRenderer` | Selects default, ember, or harbor at conversion time. |
 | `--image-mode` | `CliOptions`, `ImageEmbeddingSession` | Defaults to reference and supports explicit embedding. |
 | `--toc-depth`, `--preserve-front-matter` | `CliOptions`, `MarkdownConverter` | TOC levels 1–6 and optional escaped source YAML comment. |
 | Syntax highlighting | Bundled HTML viewer | Java highlights in the browser. Node inserts spans during conversion. |

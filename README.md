@@ -6,7 +6,7 @@ Markdown into HTML. Local raster images are referenced by default. Use
 `--image-mode embed` to include supported raster images in a portable HTML file.
 
 The Java artifact version and upstream compatibility target are both
-`0.7.2`. See [remaining migration items](docs/remaining-migration-items.md)
+`0.7.3`. See [remaining migration items](docs/remaining-migration-items.md)
 for verified behavior and known differences.
 
 ## Build and Run
@@ -14,7 +14,7 @@ for verified behavior and known differences.
 ```sh
 mvn -f pom.xml test
 mvn -f pom.xml package
-java -jar target/miku-md2html-java-0.7.2.jar --help
+java -jar target/miku-md2html-java-0.7.3.jar --help
 ```
 
 The executable JAR and local distribution ZIP are created under `target/`.
@@ -26,11 +26,10 @@ code and the report's `diagnostics`. A successful conversion can include
 warnings.
 
 ```sh
-java -jar target/miku-md2html-java-0.7.2.jar ./guide.md --out ./out/guide.html --image-mode embed --report-json ./out/result.json
+java -jar target/miku-md2html-java-0.7.3.jar ./guide.md --out ./out/guide.html --image-mode embed --report-json ./out/result.json
 ```
 
-Open the generated HTML with JavaScript enabled and use the Theme (テーマ)
-menu to select Default, Ember, or Harbor.
+Use `--theme default`, `--theme ember`, or `--theme harbor` to select the output theme. The default is `default`.
 
 The Java version highlights recognized Markdown code fences offline when the
 generated HTML opens in a browser with JavaScript enabled. With JavaScript

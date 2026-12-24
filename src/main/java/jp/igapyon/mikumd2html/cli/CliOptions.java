@@ -13,6 +13,7 @@ public final class CliOptions {
     public final Path reportJson;
     public final boolean force;
     public final String imageMode;
+    public final String theme;
     public final int tocDepth;
     public final boolean preserveFrontMatter;
 
@@ -29,6 +30,13 @@ public final class CliOptions {
     CliOptions(Path input, Path output, String title, String lang, Path assetRoot, boolean noToc,
             long maxOutputBytes, Path reportJson, boolean force, String imageMode,
             int tocDepth, boolean preserveFrontMatter) {
+        this(input, output, title, lang, assetRoot, noToc, maxOutputBytes, reportJson, force, imageMode, tocDepth, preserveFrontMatter, "default");
+    }
+
+    CliOptions(Path input, Path output, String title, String lang, Path assetRoot, boolean noToc,
+            long maxOutputBytes, Path reportJson, boolean force, String imageMode,
+            int tocDepth, boolean preserveFrontMatter, String theme) {
+        this.theme = theme;
         this.tocDepth = tocDepth;
         this.preserveFrontMatter = preserveFrontMatter;
         this.input = input; this.output = output; this.title = title; this.lang = lang; this.assetRoot = assetRoot;

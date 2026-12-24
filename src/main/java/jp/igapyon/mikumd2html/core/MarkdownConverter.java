@@ -29,6 +29,9 @@ public final class MarkdownConverter {
         if (langOverride != null && !LANGUAGE.matcher(langOverride).matches()) {
             Diagnostics.add(diagnostics, "error", "E_OPTIONS", "Language must be a supported ASCII language tag.", null, null);
         }
+        if (!"default".equals(options.getTheme()) && !"ember".equals(options.getTheme()) && !"harbor".equals(options.getTheme())) {
+            Diagnostics.add(diagnostics, "error", "E_OPTIONS", "theme must be default, ember, or harbor.", null, null);
+        }
         if (!"reference".equals(imageMode) && !"embed".equals(imageMode)) {
             Diagnostics.add(diagnostics, "error", "E_OPTIONS", "imageMode must be reference or embed.", null, null);
         }
@@ -79,7 +82,7 @@ public final class MarkdownConverter {
         String sourceFrontMatter = options.isPreserveFrontMatter() && front.getLineOffset() > 0
                 ? markdown.substring(0, markdown.length() - front.getBody().length()).trim()
                 : null;
-        String html = new HtmlDocumentRenderer().render(article, toc, title, lang, description, imageMode, sourceFrontMatter);
+        String html = new HtmlDocumentRenderer().render(article, toc, title, lang, description, imageMode, sourceFrontMatter, options.getTheme());
         if (Diagnostics.hasErrors(diagnostics)) {
             return failure(title, lang, description, diagnostics, stats(headings.size(), images, 0));
         }

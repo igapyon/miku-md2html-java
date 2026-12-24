@@ -83,6 +83,7 @@ public final class FileConversion {
             options.setMaxOutputBytes(cli.maxOutputBytes);
             options.setAssets(assets);
             options.setImageMode(cli.imageMode);
+            options.setTheme(cli.theme);
             result = MikuMd2htmlCore.convertMarkdown(markdown, cli.input.getFileName().toString(), options);
             diagnostics.addAll(result.getDiagnostics());
             rejectAssetCollisions(assets, outputTarget, reportTarget);
