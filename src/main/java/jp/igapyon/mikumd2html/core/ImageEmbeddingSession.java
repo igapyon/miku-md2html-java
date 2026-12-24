@@ -24,6 +24,54 @@ public final class ImageEmbeddingSession {
     private final long maxAssetBytes;
     private final String imageMode;
     private final boolean referenceScanOnly;
+    private boolean deferLocalEmbeds;
+    private boolean resolvingPending;
+    private final java.util.List<PendingImage> pending = new java.util.ArrayList<>();
+    private final String placeholderPrefix = "data:image/svg+xml;base64," + java.util.UUID.randomUUID().toString();
+
+    private static final class PendingImage {
+        final String marker, alt, destination, title;
+        final SourcePosition start, end;
+        final long byteLength;
+        PendingImage(String marker, String alt, String destination, String title,
+                SourcePosition start, SourcePosition end, long byteLength) {
+            this.marker = marker; this.alt = alt; this.destination = destination; this.title = title;
+            this.start = start; this.end = end; this.byteLength = byteLength;
+        }
+    }
+
+    void deferLocalEmbeds() { deferLocalEmbeds = true; }
+
+    long estimateOutputBytes(String html) {
+        long bytes = html.getBytes(StandardCharsets.UTF_8).length;
+        for (PendingImage image : pending) {
+            if (html.contains("src=\"" + image.marker + "\"")) {
+                bytes += "data:image/png;base64,".length() + ((image.byteLength + 2L) / 3L) * 4L - image.marker.length();
+            }
+        }
+        return bytes;
+    }
+
+    String embedPending(String html) {
+        resolvingPending = true;
+        try {
+            for (PendingImage image : pending) {
+                String attribute = " src=\"" + image.marker + "\"";
+                if (!html.contains(attribute)) continue;
+                occurrences--;
+                String rendered = renderImage(image.alt, image.destination, image.title, image.start, image.end);
+                int start = rendered.startsWith("<img src=\"") ? 10 : -1;
+                int end = start < 0 ? -1 : rendered.indexOf('"', start);
+                String replacement = end < 0 ? "" : " src=\"" + rendered.substring(start, end) + "\"";
+                html = html.replace(attribute, replacement);
+            }
+            return html;
+        } finally {
+            resolvingPending = false;
+            pending.clear();
+        }
+    }
+
     private SourcePosition currentEndPosition;
     private int occurrences;
     private int embeddedOccurrences;
@@ -34,6 +82,7 @@ public final class ImageEmbeddingSession {
     private final Set<String> warned = new HashSet<String>();
     private final Map<String, AssetInfo> infoByPath = new LinkedHashMap<String, AssetInfo>();
     private final Map<String, Long> lengthById = new HashMap<String, Long>();
+    private final Map<String, AssetAccessException> failedReads = new HashMap<>();
     private final Map<String, byte[]> bytesById = new HashMap<String, byte[]>();
     private final Map<String, String> referencesByPath = new HashMap<String, String>();
 
@@ -83,7 +132,7 @@ public final class ImageEmbeddingSession {
                     throw new AssetAccessException("E_REMOTE_IMAGE", "Remote images are not supported.");
                 }
                 String path = decodeLocalPath(trimmed);
-                recordReference(path);
+                if (!resolvingPending) recordReference(path);
                 if (assets == null) throw new AssetAccessException("E_ASSET_RESOLVER_REQUIRED", "A local image requires an asset resolver.");
                 AssetInfo info = infoByPath.get(path);
                 if (info == null) {
@@ -114,10 +163,24 @@ public final class ImageEmbeddingSession {
                 unique.add(id);
                 lengthById.put(id, info.getByteLength());
                 if ("reference".equals(imageMode)) return renderLocalReference(altText, path, info, label, position);
+                if (deferLocalEmbeds && !resolvingPending) {
+                    String marker = placeholderPrefix + pending.size();
+                    pending.add(new PendingImage(marker, altText, destination, title, position, endPosition, info.getByteLength()));
+                    return "<img src=\"" + marker + "\">";
+                }
+                // A Base64 payload alone can exceed the output limit. Reject it before
+                // reading the asset, including each repeated occurrence in the budget.
+                long nextPayloadBytes = ((info.getByteLength() + 2L) / 3L) * 4L;
+                if (nextPayloadBytes > maxAssetBytes - payloadBytes) {
+                    throw new AssetAccessException("E_OUTPUT_TOO_LARGE",
+                            "Estimated HTML exceeds the configured output limit.");
+                }
                 if (!bytesById.containsKey(id)) {
                     try {
-                        bytes = assets.read(id, maxAssetBytes);
+                        if (failedReads.containsKey(id)) throw failedReads.get(id);
+                        bytes = readAsset(id, maxAssetBytes, info.getByteLength());
                     } catch (AssetAccessException ex) {
+                        failedReads.put(id, ex);
                         if (warnLocalError(ex, id, "markdown", position)) return HtmlEscape.text(InlineMarkdownParser.plainText(altText));
                         throw ex;
                     }
@@ -158,7 +221,7 @@ public final class ImageEmbeddingSession {
     public int getOccurrences() { return occurrences; }
     public int getEmbeddedOccurrences() { return embeddedOccurrences; }
     public int getReferencedOccurrences() { return referencedOccurrences; }
-    public int getOmittedOccurrences() { return occurrences - embeddedOccurrences - referencedOccurrences; }
+    public int getOmittedOccurrences() { return occurrences - embeddedOccurrences - referencedOccurrences - pending.size(); }
     public int getUniqueAssets() { return unique.size(); }
     public long getUniqueSourceAssetBytes() { return sourceBytes; }
     public long getEmbeddedPayloadBytes() { return payloadBytes; }
@@ -197,10 +260,6 @@ public final class ImageEmbeddingSession {
         ImageInspector.Kind kind = new ImageInspector.Kind("unknown", null);
         byte[] prefix = null;
         try {
-            if (!(assets instanceof PrefixAssetResolver) && metadata.getByteLength() > REFERENCE_INSPECTION_LIMIT && !svgHint) {
-                warnInspection(metadata.getId(), metadata.getByteLength(), "Image exceeds the 100 MiB inspection limit and the resolver cannot read a bounded prefix.", position);
-                return HtmlEscape.text(InlineMarkdownParser.plainText(altText));
-            }
             if (assets instanceof PrefixAssetResolver) {
                 prefix = ((PrefixAssetResolver) assets).readPrefix(metadata.getId(), IMAGE_PREFIX_BYTES);
                 int expected = (int) Math.min((long) IMAGE_PREFIX_BYTES, metadata.getByteLength());
@@ -209,21 +268,18 @@ public final class ImageEmbeddingSession {
                 byte[] all = readAsset(metadata.getId(), REFERENCE_INSPECTION_LIMIT, metadata.getByteLength());
                 bytesById.put(metadata.getId(), all);
                 prefix = java.util.Arrays.copyOf(all, (int) Math.min((long) IMAGE_PREFIX_BYTES, all.length));
+            } else if (svgHint) {
+                // The SVG candidate uses the output cap at the full-read stage.
+                prefix = new byte[0];
             } else {
-                // SVG stays embedded, so its whole read is governed by the HTML output cap.
-                byte[] all = readAsset(metadata.getId(), maxAssetBytes, metadata.getByteLength());
-                bytesById.put(metadata.getId(), all);
-                prefix = java.util.Arrays.copyOf(all, (int) Math.min((long) IMAGE_PREFIX_BYTES, all.length));
+                warnInspection(metadata.getId(), metadata.getByteLength(), "Image exceeds the 100 MiB inspection limit and the resolver cannot read a bounded prefix.", position);
+                return HtmlEscape.text(InlineMarkdownParser.plainText(altText));
             }
             kind = ImageInspector.sniffImageKind(prefix);
         } catch (IllegalStateException ex) {
             throw ex;
         } catch (AssetAccessException ex) {
             if (ex.getCode().startsWith("E_SVG_")) throw ex;
-            if ("E_OUTPUT_TOO_LARGE".equals(ex.getCode()) && metadata.getByteLength() > REFERENCE_INSPECTION_LIMIT && !svgHint) {
-                warnInspection(metadata.getId(), metadata.getByteLength(), "Image exceeds the 100 MiB inspection limit; its complete contents were not read.", position);
-                return kind.getKind().equals("raster") ? makeReference(path, altText, position) : HtmlEscape.text(InlineMarkdownParser.plainText(altText));
-            }
             if (warnLocalError(ex, metadata.getId(), label, position)) {
                 if ("W_ASSET_OUTSIDE_ROOT".equals(mappedWarning(ex.getCode())) || svgHint) return HtmlEscape.text(InlineMarkdownParser.plainText(altText));
                 return makeReference(path, altText, position);

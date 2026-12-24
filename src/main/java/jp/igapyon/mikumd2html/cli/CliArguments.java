@@ -14,6 +14,8 @@ public final class CliArguments {
     static {
         VALUE_OPTIONS.add("--out"); VALUE_OPTIONS.add("--title"); VALUE_OPTIONS.add("--lang");
         VALUE_OPTIONS.add("--asset-root"); VALUE_OPTIONS.add("--max-output-mib"); VALUE_OPTIONS.add("--report-json"); VALUE_OPTIONS.add("--image-mode");
+        VALUE_OPTIONS.add("--toc-depth");
+        BOOLEAN_OPTIONS.add("--preserve-front-matter");
         BOOLEAN_OPTIONS.add("--no-toc"); BOOLEAN_OPTIONS.add("--force");
     }
     private CliArguments() { }
@@ -62,9 +64,11 @@ public final class CliArguments {
         long mib;
         try { mib = Long.parseLong(maxText); } catch (NumberFormatException ex) { throw new CliUsageException("--max-output-mib must be an integer from 1 through 1024."); }
         if (mib < 1 || mib > 1024) throw new CliUsageException("--max-output-mib must be an integer from 1 through 1024.");
+        String tocDepth = values.getOrDefault("--toc-depth", "6");
+        if (!tocDepth.matches("[1-6]")) throw new CliUsageException("--toc-depth must be an integer from 1 through 6.");
         return new CliOptions(Paths.get(input), Paths.get(output), title == null ? null : title.trim(), lang == null ? null : lang.trim(),
                 values.containsKey("--asset-root") ? Paths.get(values.get("--asset-root")) : null, flags.contains("--no-toc"),
                 mib * 1_048_576L, values.containsKey("--report-json") ? Paths.get(values.get("--report-json")) : null,
-                flags.contains("--force"), imageMode);
+                flags.contains("--force"), imageMode, Integer.parseInt(tocDepth), flags.contains("--preserve-front-matter"));
     }
 }

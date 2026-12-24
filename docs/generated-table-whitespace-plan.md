@@ -1,5 +1,7 @@
 # Markdown生成表の直前空行をNodeに合わせる計画・実装記録
 
+> この文書は当時の計画・検証記録です。現在の比較対象は [Node 0.7.2 追従計画](upstream-v0.7.2-followup-plan.md) を参照してください。
+
 計画作成: 2026-11-17。実装: 2026-11-18。
 状態: **L00〜L06完了。Focused Node v0.6.0 oracleは24 exact / 7 regression / 2 known-difference**。
 実装時のJava artifactは`0.5.0`。その後、別途明示された版番号整合の決定により現在は`0.6.0`。

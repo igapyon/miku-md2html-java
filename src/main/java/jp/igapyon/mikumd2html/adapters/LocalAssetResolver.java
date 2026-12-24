@@ -22,8 +22,32 @@ import jp.igapyon.mikumd2html.core.PrefixAssetResolver;
 /** Local filesystem adapter with both lexical and canonical root containment checks. */
 public final class LocalAssetResolver implements PrefixAssetResolver, ImageReferenceTracker {
     private static final class Record {
-        final Path path; final long size; final Object fileKey; final FileTime modified;
-        Record(Path path, BasicFileAttributes attrs) { this.path = path; this.size = attrs.size(); this.fileKey = attrs.fileKey(); this.modified = attrs.lastModifiedTime(); }
+        final Path path;
+        final long size;
+        final boolean regularFile;
+        final Object fileKey;
+        final FileTime modified;
+        final FileTime changed;
+
+        Record(Path path) throws IOException {
+            this.path = path;
+            if (path.getFileSystem().supportedFileAttributeViews().contains("unix")) {
+                Map<String, Object> attributes = Files.readAttributes(path,
+                        "unix:size,isRegularFile,fileKey,lastModifiedTime,ctime", LinkOption.NOFOLLOW_LINKS);
+                size = (Long) attributes.get("size");
+                regularFile = (Boolean) attributes.get("isRegularFile");
+                fileKey = attributes.get("fileKey");
+                modified = (FileTime) attributes.get("lastModifiedTime");
+                changed = (FileTime) attributes.get("ctime");
+            } else {
+                BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                size = attributes.size();
+                regularFile = attributes.isRegularFile();
+                fileKey = attributes.fileKey();
+                modified = attributes.lastModifiedTime();
+                changed = null;
+            }
+        }
     }
 
     private final Path root;
@@ -90,11 +114,11 @@ public final class LocalAssetResolver implements PrefixAssetResolver, ImageRefer
             if (!candidate.startsWith(root)) throw new AssetAccessException("E_ASSET_OUTSIDE_ROOT", "Image asset resolves outside the configured asset root: " + decodedRelativePath);
             Path canonical = candidate.toRealPath();
             if (!canonical.startsWith(root)) throw new AssetAccessException("E_ASSET_OUTSIDE_ROOT", "Image asset resolves outside the configured asset root: " + decodedRelativePath);
-            BasicFileAttributes attrs = Files.readAttributes(canonical, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (!attrs.isRegularFile() || attrs.size() < 0) throw new AssetAccessException("E_IMAGE_READ", "Image asset is not a regular file: " + decodedRelativePath);
+            Record record = new Record(canonical);
+            if (!record.regularFile || record.size < 0) throw new AssetAccessException("E_IMAGE_READ", "Image asset is not a regular file: " + decodedRelativePath);
             String id = canonical.toString();
-            records.put(id, new Record(canonical, attrs));
-            return new AssetInfo(id, root.relativize(canonical).toString().replace(canonical.getFileSystem().getSeparator(), "/"), attrs.size());
+            records.put(id, record);
+            return new AssetInfo(id, root.relativize(canonical).toString().replace(canonical.getFileSystem().getSeparator(), "/"), record.size);
         } catch (AssetAccessException ex) {
             throw ex;
         } catch (IOException | RuntimeException ex) {
@@ -106,9 +130,7 @@ public final class LocalAssetResolver implements PrefixAssetResolver, ImageRefer
         Record record = records.get(id);
         if (record == null) throw new AssetAccessException("E_ASSET_CHANGED", "Image asset was not described before reading.");
         try {
-            Path current = record.path.toRealPath();
-            BasicFileAttributes before = Files.readAttributes(current, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (!current.startsWith(root) || !same(record, before)) throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed after inspection.");
+            Path current = verifyBeforeRead(record);
             if (record.size > maxBytes) throw new AssetAccessException("E_OUTPUT_TOO_LARGE", "Image asset exceeds the configured output limit.");
             ByteArrayOutputStream bytes = new ByteArrayOutputStream((int) Math.min(record.size, 65536L));
             try (InputStream input = Files.newInputStream(current)) {
@@ -121,8 +143,14 @@ public final class LocalAssetResolver implements PrefixAssetResolver, ImageRefer
                     bytes.write(buffer, 0, count);
                 }
             }
-            BasicFileAttributes after = Files.readAttributes(current, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (bytes.size() != record.size || !same(record, after)) throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed while it was being read.");
+            try {
+                Record after = new Record(current);
+                if (bytes.size() != record.size || !same(record, after)) {
+                    throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed while it was being read.");
+                }
+            } catch (IOException ex) {
+                throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed while it was being read.", ex);
+            }
             return bytes.toByteArray();
         } catch (AssetAccessException ex) {
             throw ex;
@@ -136,9 +164,7 @@ public final class LocalAssetResolver implements PrefixAssetResolver, ImageRefer
         Record record = records.get(id);
         if (record == null) throw new AssetAccessException("E_ASSET_CHANGED", "Image asset was not described before reading.");
         try {
-            Path current = record.path.toRealPath();
-            BasicFileAttributes before = Files.readAttributes(current, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (!current.startsWith(root) || !same(record, before)) throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed after inspection.");
+            Path current = verifyBeforeRead(record);
             int length = (int) Math.min(maxBytes, record.size);
             byte[] bytes = new byte[length];
             try (java.nio.channels.SeekableByteChannel channel = Files.newByteChannel(current)) {
@@ -148,7 +174,7 @@ public final class LocalAssetResolver implements PrefixAssetResolver, ImageRefer
                     if (read < 0) throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed while its header was being read.");
                 }
             }
-            BasicFileAttributes after = Files.readAttributes(current, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            Record after = new Record(current);
             if (!same(record, after)) throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed while its header was being read.");
             return bytes;
         } catch (AssetAccessException ex) {
@@ -158,9 +184,23 @@ public final class LocalAssetResolver implements PrefixAssetResolver, ImageRefer
         }
     }
 
-    private static boolean same(Record record, BasicFileAttributes attrs) {
-        return attrs.isRegularFile() && attrs.size() == record.size && record.modified.equals(attrs.lastModifiedTime())
-                && (record.fileKey == null || record.fileKey.equals(attrs.fileKey()));
+    private Path verifyBeforeRead(Record record) {
+        try {
+            Path current = record.path.toRealPath();
+            Record attributes = new Record(current);
+            if (!current.equals(record.path) || !current.startsWith(root) || !same(record, attributes)) {
+                throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed after inspection.");
+            }
+            return current;
+        } catch (IOException ex) {
+            throw new AssetAccessException("E_ASSET_CHANGED", "Image asset changed or disappeared after inspection.", ex);
+        }
+    }
+
+    private static boolean same(Record record, Record observed) {
+        return observed.regularFile && observed.size == record.size && record.modified.equals(observed.modified)
+                && java.util.Objects.equals(record.fileKey, observed.fileKey)
+                && java.util.Objects.equals(record.changed, observed.changed);
     }
 
     public synchronized List<Path> getAssetPaths() {
