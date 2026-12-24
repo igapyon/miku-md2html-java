@@ -2,14 +2,10 @@
 
 ## Current Stage
 
-The Java runtime has a partial implementation against the pinned Node v0.4.0
-source. This is not a full parity claim. The compatibility baseline is in
-[upstream snapshot](upstream-snapshot.md), and tracked Node outputs are under
-`src/test/resources/parity/v0.4.0/expected/`.
-
-The Java artifact version is `0.6.0`, aligned to the upstream v0.6.0 version
-number by explicit decision. The compatibility baseline remains Node v0.4.0;
-the version alignment does not claim full v0.6.0 parity.
+The Java artifact version and current compatibility target are both `0.7.2`.
+See the [0.7.2 follow-up](upstream-v0.7.2-followup-plan.md) for verification
+and remaining work. The older Node v0.4.0 outputs under
+`src/test/resources/parity/v0.4.0/expected/` are historical regression fixtures.
 
 ## Implemented in the Current Work
 
@@ -38,8 +34,12 @@ the version alignment does not claim full v0.6.0 parity.
 ## Remaining Differences and Unverified Work
 
 - Flexmark and jsoup do not yet form one provenance-carrying article tree.
-  GFM table handling still differs on a pipe inside an inline code span. The
-  generated-table whitespace delta matches the focused Node v0.6.0 oracle,
+  In a Markdown table, Node 0.7.2 treats an unescaped `|` inside an inline
+  code span as a cell boundary, while Java/Flexmark keeps it inside the code
+  span. This affects the number and contents of cells. An escaped `\|` inside
+  inline code is handled consistently in the compared cases. This known
+  difference is deferred for now; correcting it is outside the current
+  follow-up scope. The generated-table whitespace delta matches the focused Node v0.6.0 oracle,
   including quoted/list contexts and raw inline images. The fixture records
   existing exceptions: jsoup's empty `tbody` for a header-only table, one
   fenced-code warning, raw-HTML diagnostic source/message differences, and a
@@ -54,12 +54,13 @@ the version alignment does not claim full v0.6.0 parity.
   fragment positions for general HTML diagnostics. Markdown and raw `img`
   diagnostics use a dedicated image source index; broader source/generated
   provenance and id/class spoofing still need tests.
-- Syntax highlighting is not ported. Rhino remains isolated in the dependency
-  probe; Java 8/25 availability and the runtime isolation gate are unverified.
+- Syntax highlighting runs in the Java HTML viewer with JavaScript enabled.
+  Node inserts highlighted markup during conversion.
 - Image handling now has pinned v0.5.0 checks for 27 image cases, including
   warning source ranges, and tracks local paths independently of asset reads.
-  The pre-read prepare/estimate/embed phases and remaining output-budget
-  boundaries are still open; pre-read estimation is deferred for now.
+  Embed mode estimates the document size before reading local images. Five
+  fixed Node 0.7.2 budget cases match HTML output, diagnostics, and statistics.
+  Further asset and output path race comparisons remain open.
 - CLI output/report staging now prepares both files before commit. Injected
   report-stage, report-commit, and internal staging failures, plus missing-input
   failure reports, have focused tests. Completed reference scans now protect
@@ -73,14 +74,14 @@ the version alignment does not claim full v0.6.0 parity.
   passes 24 exact cases and records seven bounded regressions plus two known
   parser differences. A full pinned v0.6.0 core/renderer oracle is still needed;
   GFM inline-code pipe parsing remains a known difference.
-- The local host exposes OpenJDK 17 only. The new CI workflows have not run on
-  GitHub, so Java 8/25 runtime checks and Release asset attachment remain
-  pending.
+- The packaged JAR passed the smoke test and the fixed Node 0.7.2 comparison
+  on OpenJDK 25. Java 8 runtime verification and Release asset attachment
+  remain pending.
 
 ## Verification
 
 The current implementation compiles with `--release 8` on OpenJDK 17 and runs
-63 JUnit tests successfully. The local packaged-JAR smoke checks version, help,
+71 JUnit tests successfully. The local packaged-JAR smoke checks version, help,
 data-image conversion, report fields, and no-force output protection. The
 Release helper has passed a local positive staging run for exactly the runtime
 and sources JARs, plus a tag/POM mismatch rejection before staging.

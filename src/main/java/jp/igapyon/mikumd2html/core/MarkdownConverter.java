@@ -32,6 +32,9 @@ public final class MarkdownConverter {
         if (!"reference".equals(imageMode) && !"embed".equals(imageMode)) {
             Diagnostics.add(diagnostics, "error", "E_OPTIONS", "imageMode must be reference or embed.", null, null);
         }
+        if (options.getTocDepth() < 1 || options.getTocDepth() > 6) {
+            Diagnostics.add(diagnostics, "error", "E_OPTIONS", "tocDepth must be an integer from 1 through 6.", null, null);
+        }
         if (maxBytes < 1 || maxBytes > MAX_OUTPUT_BYTES) {
             Diagnostics.add(diagnostics, "error", "E_OPTIONS", "maxOutputBytes must be an integer from 1 through 1073741824.", null, null);
             maxBytes = DEFAULT_MAX_OUTPUT_BYTES;
@@ -54,6 +57,7 @@ public final class MarkdownConverter {
             return failure("Untitled", lang, description, diagnostics, emptyStats());
         }
         ImageEmbeddingSession images = new ImageEmbeddingSession(options.getAssets(), diagnostics, maxBytes, imageMode);
+        images.deferLocalEmbeds();
         MarkdownDocument document = new MarkdownParser(diagnostics, front.getLineOffset(), images).parse(front.getBody());
         images.completeReferenceScan();
         List<DocumentStructure.Heading> headings = document.getHeadings();
@@ -67,8 +71,27 @@ public final class MarkdownConverter {
                 : firstH1 != null && !firstH1.isEmpty() ? firstH1
                 : !fileTitle.isEmpty() ? fileTitle : "Untitled";
         String article = DocumentStructure.rewriteFragments(document.getArticleHtml(), headings, diagnostics, front.getLineOffset());
-        String toc = options.isToc() ? DocumentStructure.renderToc(headings, lang) : "";
-        String html = new HtmlDocumentRenderer().render(article, toc, title, lang, description, imageMode);
+        List<DocumentStructure.Heading> tocHeadings = new ArrayList<>();
+        for (DocumentStructure.Heading heading : headings) {
+            if (heading.getLevel() <= options.getTocDepth()) tocHeadings.add(heading);
+        }
+        String toc = options.isToc() ? DocumentStructure.renderToc(tocHeadings, lang) : "";
+        String sourceFrontMatter = options.isPreserveFrontMatter() && front.getLineOffset() > 0
+                ? markdown.substring(0, markdown.length() - front.getBody().length()).trim()
+                : null;
+        String html = new HtmlDocumentRenderer().render(article, toc, title, lang, description, imageMode, sourceFrontMatter);
+        if (Diagnostics.hasErrors(diagnostics)) {
+            return failure(title, lang, description, diagnostics, stats(headings.size(), images, 0));
+        }
+        long estimatedBytes = images.estimateOutputBytes(html);
+        if (estimatedBytes > maxBytes) {
+            java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
+            details.put("estimatedBytes", estimatedBytes);
+            details.put("maxOutputBytes", maxBytes);
+            Diagnostics.add(diagnostics, "error", "E_OUTPUT_TOO_LARGE", "Estimated HTML exceeds the configured output limit.", null, null, details);
+            return failure(title, lang, description, diagnostics, stats(headings.size(), images, 0));
+        }
+        html = images.embedPending(html);
         long htmlBytes = html.getBytes(StandardCharsets.UTF_8).length;
         if (htmlBytes > maxBytes) {
             Diagnostics.add(diagnostics, "error", "E_OUTPUT_TOO_LARGE", "Generated HTML exceeds the configured output limit.", null, null);

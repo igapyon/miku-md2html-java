@@ -33,7 +33,7 @@ public final class FileConversion {
         void cleanup(Path staged);
     }
 
-    private static final OutputFileOperations FILE_OPERATIONS = new OutputFileOperations() {
+    static final OutputFileOperations FILE_OPERATIONS = new OutputFileOperations() {
         @Override public Path stage(Path target, byte[] bytes, String code) { return stageFile(target, bytes, code); }
         @Override public void commit(Path staged, Path target, boolean force, String code) { commitStage(staged, target, force, code); }
         @Override public void cleanup(Path staged) { cleanupStage(staged); }
@@ -78,6 +78,8 @@ public final class FileConversion {
             options.setTitle(cli.title);
             options.setLang(cli.lang);
             options.setToc(!cli.noToc);
+            options.setTocDepth(cli.tocDepth);
+            options.setPreserveFrontMatter(cli.preserveFrontMatter);
             options.setMaxOutputBytes(cli.maxOutputBytes);
             options.setAssets(assets);
             options.setImageMode(cli.imageMode);
@@ -98,6 +100,7 @@ public final class FileConversion {
                         reportJson(cli, true, 0, inputBytes, result, diagnostics, true).getBytes(StandardCharsets.UTF_8),
                         "E_REPORT_WRITE");
             }
+            rejectAssetCollisions(assets, outputTarget, reportTarget);
             fileOperations.commit(outputStage, outputTarget, cli.force, "E_OUTPUT_WRITE");
             if (reportStage != null) {
                 try {
@@ -208,29 +211,19 @@ public final class FileConversion {
                 moveReplacing(temp, target);
                 return;
             }
+            // A hard link creates the destination atomically without replacing it.
+            // A check followed by a move would allow a concurrent write between them.
             try {
                 Files.createLink(target, temp);
-            } catch (UnsupportedOperationException ex) {
-                if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw outputExists(code, ex);
-                Files.move(temp, target);
             } catch (java.nio.file.FileAlreadyExistsException ex) {
-                throw outputExists(code, ex);
-            } catch (IOException linkFailure) {
-                if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw outputExists(code, linkFailure);
-                Files.move(temp, target);
+                String label = "E_REPORT_WRITE".equals(code) ? "JSON report" : "HTML";
+                throw new AssetAccessException("E_OUTPUT_EXISTS", label + " destination was created while the conversion was running.", ex);
             }
         } catch (AssetAccessException ex) {
             throw ex;
-        } catch (IOException ex) {
+        } catch (IOException | UnsupportedOperationException ex) {
             throw new AssetAccessException(code, "Staged output could not be committed: " + safeMessage(ex), ex);
         }
-    }
-
-    private static AssetAccessException outputExists(String code, Exception cause) {
-        String message = "E_REPORT_WRITE".equals(code)
-                ? "JSON report already exists; use --force to replace it."
-                : "Output already exists; use --force to replace it.";
-        return new AssetAccessException("E_OUTPUT_EXISTS", message, cause);
     }
 
     private static void cleanupStage(Path temp) {

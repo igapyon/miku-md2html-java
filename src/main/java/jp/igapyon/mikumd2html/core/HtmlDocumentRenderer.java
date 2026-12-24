@@ -17,17 +17,25 @@ public final class HtmlDocumentRenderer {
 
     public String render(String articleHtml, String toc, String title, String lang, String description, String imageMode) {
         if (articleHtml == null) articleHtml = "";
+        return render(articleHtml, toc, title, lang, description, imageMode, null);
+    }
+
+    String render(String articleHtml, String toc, String title, String lang, String description,
+            String imageMode, String sourceFrontMatter) {
         int headingEnd = toc != null && !toc.isEmpty() ? HtmlStructuralWhitespace.firstTopLevelH1End(articleHtml) : -1;
         boolean tocAfterH1 = headingEnd >= 0;
         String articleContent = articleHtml;
         if (tocAfterH1) {
-            articleContent = articleHtml.substring(0, headingEnd) + "\n\n" + toc + "\n\n" + articleHtml.substring(headingEnd);
+            articleContent = articleHtml.substring(0, headingEnd) + "\n" + toc + "\n\n" + articleHtml.substring(headingEnd);
             toc = "";
         }
         articleContent = HtmlStructuralWhitespace.normalizeArticle(articleContent);
 
         String css = readResource("theme.css").trim();
         String script = "\n" + readResource("viewer.js").trim() + "\n";
+        if (articleContent.contains("<code data-miku-code-language=\"")) {
+            script += readResource("highlight.js").trim() + "\n";
+        }
         css = css.replaceAll("(?i)</style", "<\\\\/style");
         script = script.replaceAll("(?i)</script", "<\\\\/script");
         String hash = sha256(script);
@@ -39,7 +47,13 @@ public final class HtmlDocumentRenderer {
                 .append("<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
                 .append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(HtmlEscape.attribute(csp)).append("\">\n");
         if (description != null && !description.isEmpty()) html.append("<meta name=\"description\" content=\"").append(HtmlEscape.attribute(description)).append("\">\n");
-        html.append("<title>").append(HtmlEscape.text(title)).append("</title>\n<style>\n").append(css)
+        html.append("<title>").append(HtmlEscape.text(title)).append("</title>");
+        if (sourceFrontMatter != null) {
+            html.append("\n<!-- Markdown front matter (entities escaped)\n")
+                    .append(sourceFrontMatter.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                    .append("\n-->");
+        }
+        html.append("\n<style>\n").append(css)
                 .append("\n</style>\n</head>\n<body>\n<main>\n");
         if (toc != null && !toc.isEmpty()) html.append(toc).append('\n');
         html.append("<article>").append(articleContent);

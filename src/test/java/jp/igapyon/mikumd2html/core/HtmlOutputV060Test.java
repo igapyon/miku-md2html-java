@@ -5,6 +5,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Regression cases copied from the pinned Node v0.6.0 html-output contract. */
 class HtmlOutputV060Test {
+    @Test void viewerHighlightsOnlyRecognizedMarkdownFences() {
+        String markdown = "```JS metadata\nconst n = 1;\n```\n\n"
+                + "```unknown\nplain\n```\n\n"
+                + "<pre><code data-miku-code-language=\"javascript\">raw</code></pre>";
+        String html = MikuMd2htmlCore.convertMarkdown(markdown, "guide.md", null).getHtml();
+        assertTrue(html.contains("<code data-miku-code-language=\"javascript\">const n = 1;"));
+        assertTrue(html.contains("<code>plain\n</code>"));
+        assertTrue(html.contains("<code>raw</code>"));
+        assertFalse(html.contains("data-miku-fence-"));
+        assertTrue(html.contains("highlight.js 11.11.1"));
+        assertFalse(MikuMd2htmlCore.convertMarkdown("# Guide", "guide.md", null)
+                .getHtml().contains("highlight.js 11.11.1"));
+    }
+
     @Test void placesTocAfterLeadingDirectH1AndBeforeArticleOtherwise() {
         ConvertResult leading = convert("# 設計\n\nIntro\n\n## Same\n\n## Same\n\n[Jump](#設計)", true);
         String leadingHtml = leading.getHtml();

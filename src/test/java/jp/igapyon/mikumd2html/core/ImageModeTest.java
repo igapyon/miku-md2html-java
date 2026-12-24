@@ -49,6 +49,96 @@ class ImageModeTest {
         assertTrue(reference.getDiagnostics().stream().anyMatch(d -> "E_ASSET_REFERENCE_REQUIRED".equals(d.getCode())));
     }
 
+    @Test void oversizedSvgHintWithoutPrefixUsesOutputCapEvenWhenContentsChange() {
+        long declaredLength = 100L * 1_048_576L + 1;
+        AssetResolver resolver = new AssetResolver() {
+            @Override public AssetInfo describe(String path) {
+                return new AssetInfo("changed-svg", "image.svg", declaredLength);
+            }
+            @Override public byte[] read(String id, long maxBytes) {
+                assertEquals(120L * 1_048_576L, maxBytes);
+                return PNG.clone();
+            }
+        };
+        ConvertOptions options = newOptions(resolver, "reference");
+        options.setMaxOutputBytes(120L * 1_048_576L);
+        ConvertResult result = MikuMd2htmlCore.convertMarkdown("![changed](image.svg)", "image.md", options);
+        assertTrue(result.isSuccess());
+        assertEquals(1, result.getStats().getOmittedImageOccurrences());
+        assertTrue(result.getDiagnostics().stream().anyMatch(d -> "W_ASSET_CHANGED".equals(d.getCode())));
+    }
+
+    @Test void oversizedEmbeddedPayloadIsRejectedBeforeReading() {
+        AssetResolver resolver = new AssetResolver() {
+            @Override public AssetInfo describe(String path) {
+                return new AssetInfo("large", "large.png", 800000);
+            }
+            @Override public byte[] read(String id, long maxBytes) {
+                fail("Oversized Base64 payload must be rejected before reading");
+                return null;
+            }
+        };
+        ConvertOptions options = newOptions(resolver, "embed");
+        options.setMaxOutputBytes(1048576);
+        ConvertResult result = MikuMd2htmlCore.convertMarkdown("![large](large.png)", "image.md", options);
+        assertFalse(result.isSuccess());
+        assertTrue(result.getDiagnostics().stream().anyMatch(d -> "E_OUTPUT_TOO_LARGE".equals(d.getCode())));
+    }
+
+    @Test void documentBudgetRejectsMultipleImagesBeforeAnyRead() {
+        AssetResolver resolver = new AssetResolver() {
+            @Override public AssetInfo describe(String path) {
+                return new AssetInfo(path, path, 390000);
+            }
+            @Override public byte[] read(String id, long maxBytes) {
+                fail("Document budget must be checked before any local embed read");
+                return null;
+            }
+        };
+        ConvertOptions options = newOptions(resolver, "embed");
+        options.setMaxOutputBytes(1048576);
+        ConvertResult result = MikuMd2htmlCore.convertMarkdown(
+                "![one](one.png)\n\n![two](two.png)", "image.md", options);
+        assertFalse(result.isSuccess());
+        assertTrue(result.getDiagnostics().stream().anyMatch(d -> "E_OUTPUT_TOO_LARGE".equals(d.getCode())
+                && d.getDetails().containsKey("estimatedBytes")));
+        assertEquals(0, result.getStats().getOmittedImageOccurrences());
+    }
+
+    @Test void repeatedMissingEmbedIsReadOnceAndLeavesNoPlaceholder() {
+        final int[] reads = {0};
+        AssetResolver resolver = new AssetResolver() {
+            @Override public AssetInfo describe(String path) { return new AssetInfo(path, path, PNG.length); }
+            @Override public byte[] read(String id, long maxBytes) {
+                reads[0]++;
+                throw new AssetAccessException("E_IMAGE_NOT_FOUND", "missing");
+            }
+        };
+        ConvertResult result = MikuMd2htmlCore.convertMarkdown("![a](a.png) ![b](a.png)", "image.md", newOptions(resolver, "embed"));
+        assertTrue(result.isSuccess());
+        assertEquals(1, reads[0]);
+        assertEquals(2, result.getStats().getOmittedImageOccurrences());
+        assertFalse(result.getHtml().contains("src=\"data:image/svg+xml;base64,"));
+        assertTrue(result.getHtml().contains("<img alt=\"a\">"));
+    }
+
+    @Test void changedAssetAfterDescriptionIsOmittedWithWarning() {
+        final int[] reads = {0};
+        AssetResolver resolver = new AssetResolver() {
+            @Override public AssetInfo describe(String path) { return new AssetInfo(path, path, PNG.length); }
+            @Override public byte[] read(String id, long maxBytes) {
+                reads[0]++;
+                return java.util.Arrays.copyOf(PNG, PNG.length - 1);
+            }
+        };
+        ConvertResult result = MikuMd2htmlCore.convertMarkdown("![a](a.png) ![b](a.png)", "image.md", newOptions(resolver, "embed"));
+        assertTrue(result.isSuccess());
+        assertEquals(1, reads[0]);
+        assertEquals(2, result.getStats().getOmittedImageOccurrences());
+        assertEquals(1, result.getDiagnostics().stream().filter(d -> "W_ASSET_CHANGED".equals(d.getCode())).count());
+        assertFalse(result.getHtml().contains("src=\"data:image/svg+xml;base64,"));
+    }
+
     @Test void invalidImageModesAreOptionsErrors() {
         for (String mode : new String[] { null, "", "Reference", " embed ", "copy" }) {
             ConvertOptions options = new ConvertOptions();

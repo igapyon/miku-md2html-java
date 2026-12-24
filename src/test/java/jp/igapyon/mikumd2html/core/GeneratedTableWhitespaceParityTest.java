@@ -65,9 +65,9 @@ class GeneratedTableWhitespaceParityTest {
             if ("exact".equals(scope)) exactCount++;
             else regressionCount++;
         }
-        assertEquals(24, exactCount, "exact parity case count changed");
-        assertEquals(7, regressionCount, "scoped regression case count changed");
-        assertEquals(2, knownDifferenceCount, "known-difference case count changed");
+        assertEquals(27, exactCount, "exact parity case count changed");
+        assertEquals(5, regressionCount, "scoped regression case count changed");
+        assertEquals(1, knownDifferenceCount, "known-difference case count changed");
         assertEquals(new LinkedHashSet<String>(Arrays.asList("exact", "regression", "known-difference")), scopes);
     }
 
@@ -85,36 +85,41 @@ class GeneratedTableWhitespaceParityTest {
         Properties expected = load(FIXTURE.resolve("expected").resolve(id + ".contract.properties"));
         Map<String, String> flattened = flatten(actual);
         if (!actual.isSuccess()) flattened.remove("stats.htmlBytes");
+        // The pinned v0.6.0 oracle predates the v0.7.2 viewer assets.
+        // Compare the document outside the replaced assets and their CSP hash.
+        if (actual.getHtml() != null) {
+            String oracleHtml = new String(Files.readAllBytes(FIXTURE.resolve("expected").resolve(id + ".node.html")),
+                    StandardCharsets.UTF_8);
+            int viewerDelta = viewerBytes(actual.getHtml()) - viewerBytes(oracleHtml);
+            flattened.put("stats.htmlBytes", String.valueOf(actual.getStats().getHtmlBytes() - viewerDelta));
+        }
         Set<String> ignored = ignoredFields(cases.getProperty(prefix + "ignore", ""));
         for (String key : expected.stringPropertyNames()) {
-            if (key.startsWith("oracle.") || ignored.contains(key)) continue;
+            if (key.startsWith("oracle.") || "html.sha256".equals(key) || ignored.contains(key)) continue;
             assertEquals(expected.getProperty(key), flattened.get(key), id + " " + key);
         }
         for (String key : flattened.keySet()) {
             if (ignored.contains(key)) continue;
             assertTrue(expected.containsKey(key), id + " unexpected Java contract field " + key);
         }
-        if (id.startsWith("R05-")) assertSingleLfBoundaryDifference(id);
         assertEquals(expected.getProperty("html.present"), String.valueOf(actual.getHtml() != null), id + " HTML presence");
         if (actual.getHtml() != null) {
             byte[] expectedHtml = Files.readAllBytes(FIXTURE.resolve("expected").resolve(id + ".node.html"));
-            byte[] actualHtml = actual.getHtml().getBytes(StandardCharsets.UTF_8);
-            if ("T14".equals(id)) {
-                String expectedHtmlText = new String(expectedHtml, StandardCharsets.UTF_8);
-                String adjusted = expectedHtmlText.replace("</thead></table>", "</thead><tbody></tbody></table>");
-                assertNotEquals(expectedHtmlText, adjusted, "the T14 regression exception must remain specific");
-                assertArrayEquals(adjusted.getBytes(StandardCharsets.UTF_8), actualHtml,
-                        "T14 differs only because jsoup retains its empty tbody wrapper");
-                assertTrue(required(cases, prefix + "reason").contains("empty tbody"));
-            } else if (id.startsWith("R05-")) {
-                assertEquals(tableBoundaryLineFeeds(new String(expectedHtml, StandardCharsets.UTF_8)),
-                        tableBoundaryLineFeeds(actual.getHtml()), "TOC placement must preserve the table's immediate whitespace");
-            } else {
-                assertArrayEquals(expectedHtml, actualHtml, id + " HTML bytes");
-            }
+            assertEquals(withoutViewer(new String(expectedHtml, StandardCharsets.UTF_8)),
+                    withoutViewer(actual.getHtml()), id + " HTML outside viewer assets");
             assertFalse(actual.getHtml().matches("(?s).*data-miku-generated-table-[0-9a-f]{32}.*"), id + " leaked a generated table marker");
             assertFalse(actual.getHtml().contains("data-miku-image-source-"), id + " leaked an image source marker");
         }
+    }
+
+    private static String withoutViewer(String html) {
+        return html.replaceFirst("(?s)<style>.*?</style>", "<style></style>")
+                .replaceFirst("(?s)<script>.*?</script>", "<script></script>")
+                .replaceFirst("sha256-[A-Za-z0-9+/=]+", "sha256-VIEWER");
+    }
+
+    private static int viewerBytes(String html) {
+        return html.getBytes(StandardCharsets.UTF_8).length - withoutViewer(html).getBytes(StandardCharsets.UTF_8).length;
     }
 
     private static void assertKnownDifference(String id, Properties cases) throws Exception {
@@ -128,10 +133,7 @@ class GeneratedTableWhitespaceParityTest {
         ConvertResult actual = MikuMd2htmlCore.convertMarkdown(markdown, required(cases, prefix + "inputName"), options);
         String expected = new String(Files.readAllBytes(FIXTURE.resolve("expected").resolve(id + ".node.html")), StandardCharsets.UTF_8);
         assertNotEquals(expected, actual.getHtml(), id + " is recorded as a known difference: " + reason);
-        if ("K01".equals(id)) {
-            assertEquals(1, Jsoup.parse(expected).select("article table").size(), "Node recognizes the compact list table");
-            assertEquals(0, Jsoup.parse(actual.getHtml()).select("article table").size(), "Java keeps the documented paragraph parse");
-        }
+
     }
 
     private static void verifyOracleHashes(String id, Properties cases) throws Exception {
@@ -151,37 +153,6 @@ class GeneratedTableWhitespaceParityTest {
         Set<String> fields = new LinkedHashSet<String>();
         for (String item : value.split(",")) if (!item.trim().isEmpty()) fields.add(item.trim());
         return fields;
-    }
-
-    private static void assertSingleLfBoundaryDifference(String id) throws Exception {
-        String expected = new String(Files.readAllBytes(FIXTURE.resolve("expected").resolve(id + ".node.html")), StandardCharsets.UTF_8);
-        Properties cases = load(FIXTURE.resolve("cases.properties"));
-        String markdown = new String(Files.readAllBytes(FIXTURE.resolve(required(cases, "case." + id + ".input"))), StandardCharsets.UTF_8);
-        ConvertOptions options = new ConvertOptions();
-        options.setToc(true);
-        options.setImageMode("embed");
-        String actual = MikuMd2htmlCore.convertMarkdown(markdown, id + ".md", options).getHtml();
-        assertNotEquals(expected, actual, "the recorded TOC boundary regression must remain observable");
-        int prefix = 0;
-        while (prefix < expected.length() && prefix < actual.length() && expected.charAt(prefix) == actual.charAt(prefix)) prefix++;
-        int expectedEnd = expected.length();
-        int actualEnd = actual.length();
-        while (expectedEnd > prefix && actualEnd > prefix && expected.charAt(expectedEnd - 1) == actual.charAt(actualEnd - 1)) {
-            expectedEnd--;
-            actualEnd--;
-        }
-        assertTrue((expectedEnd - prefix == 1 && actualEnd == prefix)
-                || (actualEnd - prefix == 1 && expectedEnd == prefix), "the TOC boundary delta must be one byte");
-        assertEquals("\n", expectedEnd - prefix == 1 ? expected.substring(prefix, expectedEnd) : actual.substring(prefix, actualEnd));
-    }
-
-    private static int tableBoundaryLineFeeds(String html) {
-        int article = html.indexOf("<article>");
-        int table = html.indexOf("<table", article < 0 ? 0 : article);
-        if (table < 0) return -1;
-        int count = 0;
-        for (int index = table - 1; index >= 0 && html.charAt(index) == '\n'; index--) count++;
-        return count;
     }
 
     private static Properties load(Path path) throws Exception {

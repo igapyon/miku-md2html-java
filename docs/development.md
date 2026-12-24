@@ -12,7 +12,7 @@
 
 ## Upstream and Sister References
 
-- Compatibility baseline: Node `miku-md2html` v0.4.0, commit
+- Historical regression reference: Node `miku-md2html` v0.4.0, commit
   `b18a6e390425bd0e15387a2d608980a42a1809e9`.
 - Latest release reviewed: Node `miku-md2html` v0.6.0, commit
   `4a0918713f8b94fffe8d447e809800a2e096cb84`. The leading-H1 TOC placement and
@@ -21,13 +21,11 @@
 - Pinned Node runtime bundle SHA-256:
   `4c5aaeac024b5c31c003e2df40d66d8e8d2e5ad4a4fbe4c2222619c83290f16c`.
 - Local read-only checkout used for source and oracle work: `../miku-md2html`.
-- Product artifact version is `0.6.0`, aligned to the upstream v0.6.0 version
-  number only. The compatibility baseline remains Node v0.4.0; this does not
-  claim full v0.6.0 parity. See [upstream snapshot](upstream-snapshot.md).
+- Product artifact version and current compatibility target are both `0.7.2`. See [upstream snapshot](upstream-snapshot.md).
 - Sister Java references checked: `../miku-md2docx-java` and
   `../miku-md2pptx-java`. They inform the single-module runtime, testable CLI,
   Java 8 floor, fat JAR, source artifact, and release workflow shape. Product
-  behavior follows this project's Node baseline.
+  behavior follows the upstream Node contract.
 - miku-soft reference materials and their application are listed in
   [miku-soft reference index](miku-soft-reference.md).
 
@@ -36,11 +34,11 @@
 ```sh
 mvn -f pom.xml test
 mvn -f pom.xml package
-java -jar target/miku-md2html-java-0.6.0.jar --version
-bash scripts/smoke-packaged-runtime.sh target/miku-md2html-java-0.6.0.jar 0.6.0
+java -jar target/miku-md2html-java-0.7.2.jar --version
+bash scripts/smoke-packaged-runtime.sh target/miku-md2html-java-0.7.2.jar 0.7.2
 node scripts/capture-node-parity.mjs
 node scripts/capture-node-table-whitespace-parity.mjs --upstream ../miku-md2html
-node scripts/compare-node-java.mjs target/miku-md2html-java-0.6.0.jar
+node scripts/compare-node-java.mjs target/miku-md2html-java-0.7.2.jar
 ```
 
 The Node capture/comparison scripts are maintainer tools. Regular JUnit tests

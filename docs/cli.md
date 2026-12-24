@@ -1,12 +1,11 @@
 # CLI Reference
 
-The Java CLI targets the option names and exit-code intent of upstream
-`miku-md2html` v0.4.0. The Java artifact is version `0.6.0`, aligned to the
-upstream v0.6.0 version number only; this does not claim full v0.6.0 parity.
-Its help text uses Java jar invocation syntax.
+The Java artifact is version `0.7.2` and follows the Node 0.7.2 CLI contract.
+The Java help uses JAR invocation syntax and documents the browser-side
+highlighting behavior.
 
 ```text
-java -jar miku-md2html-java-0.6.0.jar <input.md> --out <output.html> [options]
+java -jar miku-md2html-java-0.7.2.jar <input.md> --out <output.html> [options]
 ```
 
 Options:
@@ -16,6 +15,8 @@ Options:
 - `--lang <tag>`: set the document language; default is `ja`.
 - `--asset-root <directory>`: allow local images under this directory. Paths
   in Markdown remain relative to the Markdown file.
+- `--toc-depth <n>`: include levels 1 through n in the table of contents, with a default of 6. `--no-toc` takes precedence.
+- `--preserve-front-matter`: include the original front matter in an HTML head comment, escaping `&`, `<`, and `>`.
 - `--no-toc`: omit the generated table of contents.
 - `--image-mode <reference|embed>`: choose how local raster images are handled;
   `reference` is the default and uses a relative URL from the HTML output,
@@ -40,3 +41,24 @@ for parser, sanitizer, and CLI differences from Node.
 Successful conversion prints one summary line to stdout. Diagnostics go to
 stderr. Exit codes are 0 for success, 1 for conversion or I/O failure, 2 for
 usage errors, and 3 for unexpected internal errors.
+
+## Themes
+
+Open the generated HTML in a browser with JavaScript enabled. The Theme
+(テーマ) menu selects Default, Ember, or Harbor. Harbor uses a white
+background even when the system is set to dark mode.
+
+## Code highlighting
+
+Recognized Markdown fences are highlighted by bundled highlight.js in the
+viewer, with no network access required. Code stays readable as plain text
+with JavaScript disabled, for unknown languages, or when a block exceeds
+256 KiB or the remaining 1 MiB document budget. Raw HTML code is not
+highlighted. Node 0.7.2 instead inserts highlighted spans during conversion.
+
+## Output publication
+
+Without `--force`, publication uses a hard link from a temporary file in the
+destination directory. This prevents replacing an existing destination,
+including one created while conversion runs. As in the Node CLI, the
+destination filesystem must support hard links for this mode.

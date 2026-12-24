@@ -2,12 +2,16 @@ package jp.igapyon.mikumd2html.core.markdown;
 
 import com.vladsch.flexmark.ext.autolink.AutolinkExtension;
 import com.vladsch.flexmark.ext.footnotes.FootnoteExtension;
-import com.vladsch.flexmark.ext.footnotes.Footnote;
 import com.vladsch.flexmark.ext.footnotes.FootnoteBlock;
+import com.vladsch.flexmark.ast.FencedCodeBlock;
+import com.vladsch.flexmark.ast.Code;
 import com.vladsch.flexmark.ast.Image;
 import com.vladsch.flexmark.ast.ImageRef;
 import com.vladsch.flexmark.ast.Link;
+import com.vladsch.flexmark.ast.ListItem;
+import com.vladsch.flexmark.ast.Paragraph;
 import com.vladsch.flexmark.ext.tables.TableBlock;
+import com.vladsch.flexmark.ext.tables.TableCell;
 import com.vladsch.flexmark.ext.gfm.strikethrough.StrikethroughExtension;
 import com.vladsch.flexmark.ext.gfm.tasklist.TaskListExtension;
 import com.vladsch.flexmark.ext.tables.TablesExtension;
@@ -17,12 +21,15 @@ import com.vladsch.flexmark.html.AttributeProvider;
 import com.vladsch.flexmark.html.IndependentAttributeProviderFactory;
 import com.vladsch.flexmark.html.HtmlRenderer;
 import com.vladsch.flexmark.html.renderer.AttributablePart;
+import com.vladsch.flexmark.html.renderer.CoreNodeRenderer;
 import com.vladsch.flexmark.html.renderer.LinkResolverContext;
 import com.vladsch.flexmark.parser.Parser;
 import com.vladsch.flexmark.util.ast.Node;
 import com.vladsch.flexmark.util.data.MutableDataSet;
 import com.vladsch.flexmark.util.html.MutableAttributes;
 import com.vladsch.flexmark.util.misc.Extension;
+import com.vladsch.flexmark.util.sequence.BasedSequence;
+import com.vladsch.flexmark.util.sequence.builder.SequenceBuilder;
 import jp.igapyon.mikumd2html.core.ArticleSanitizer;
 import jp.igapyon.mikumd2html.core.Diagnostic;
 import jp.igapyon.mikumd2html.core.Diagnostics;
@@ -61,6 +68,7 @@ public final class FlexmarkAdapter {
     private final int lineOffset;
     private final ImageEmbeddingSession images;
     private ImageSourceIndex imageSourceIndex;
+    private final String codeLanguageMarker = "data-miku-fence-" + java.util.UUID.randomUUID().toString().replace("-", "");
     private final Map<String, Integer> diagnosedUnsafeLinks = new LinkedHashMap<String, Integer>();
 
     public FlexmarkAdapter(List<Diagnostic> diagnostics, int lineOffset, ImageEmbeddingSession images) {
@@ -79,6 +87,10 @@ public final class FlexmarkAdapter {
                 StrikethroughExtension.create(),
                 TaskListExtension.create(),
                 FootnoteExtension.create()));
+        options.set(TablesExtension.APPEND_MISSING_COLUMNS, true);
+        options.set(TablesExtension.DISCARD_EXTRA_COLUMNS, true);
+        options.set(TablesExtension.COLUMN_SPANS, false);
+        options.set(TablesExtension.HEADER_SEPARATOR_COLUMN_MATCH, true);
         options.set(HtmlRenderer.SOFT_BREAK, " ");
         options.set(HtmlRenderer.HARD_BREAK, "<br>\n");
         options.set(HtmlRenderer.RENDER_HEADER_ID, false);
@@ -86,12 +98,20 @@ public final class FlexmarkAdapter {
 
         Parser parser = Parser.builder(options).build();
         Node tree = parser.parse(markdown);
+        splitListTables(tree, parser);
+        unescapeTableCodePipes(tree);
         collectUnsafeLinks(tree);
-        Map<Integer, String> footnoteLabels = collectFootnoteLabels(tree);
         HtmlRenderer renderer = HtmlRenderer.builder(options).attributeProviderFactory(new IndependentAttributeProviderFactory() {
             @Override public AttributeProvider apply(LinkResolverContext context) {
                 return new AttributeProvider() {
                     @Override public void setAttributes(Node node, AttributablePart part, MutableAttributes attributes) {
+                        if (node instanceof FencedCodeBlock && CoreNodeRenderer.CODE_CONTENT.equals(part)) {
+                            // The renderer supplies this class; it is not an author HTML attribute.
+                            attributes.remove("class");
+                            String language = codeLanguage(((FencedCodeBlock) node).getInfo().toString());
+                            if (language != null) attributes.replaceValue(codeLanguageMarker, language);
+                            return;
+                        }
                         if (!AttributablePart.NODE.equals(part) && !AttributablePart.LINK.equals(part)) return;
                         if (node instanceof TableBlock && AttributablePart.NODE.equals(part)) {
                             attributes.addValue(generatedTableWhitespace.getAttributeName(), generatedTableWhitespace.register(node));
@@ -106,12 +126,65 @@ public final class FlexmarkAdapter {
         }).build();
         String html = renderer.render(tree);
         collectSuppressedActiveHtml(tree, html);
-        html = adaptFootnotes(html, footnoteLabels, tree);
+        html = adaptFootnotes(html, collectFootnoteLabels(tree));
         html = normalizeGeneratedHtml(html);
         html = sanitizeHtmlFragment(generatedTableWhitespace.prepare(html));
         List<DocumentStructure.Heading> headings = new ArrayList<DocumentStructure.Heading>();
         String article = assignHeadingIds(html, headings);
         return new MarkdownDocument(article, headings);
+    }
+
+    private static void unescapeTableCodePipes(Node root) {
+        for (Node node : root.getDescendants()) {
+            if (!(node instanceof Code) || node.getAncestorOfType(TableCell.class) == null) continue;
+            Code code = (Code) node;
+            BasedSequence text = code.getText();
+            SequenceBuilder updated = SequenceBuilder.emptyBuilder(text);
+            int start = 0;
+            int backslashes = 0;
+            for (int i = 0; i < text.length(); i++) {
+                char ch = text.charAt(i);
+                if (ch == '\\') {
+                    backslashes++;
+                    continue;
+                }
+                if (ch == '|' && backslashes % 2 == 1) {
+                    updated.append(text.subSequence(start, i - 1));
+                    start = i;
+                }
+                backslashes = 0;
+            }
+            if (start > 0) {
+                updated.append(text.subSequence(start, text.length()));
+                code.setText(updated.toSequence());
+            }
+        }
+    }
+
+    private static void splitListTables(Node root, Parser parser) {
+        List<Paragraph> paragraphs = new ArrayList<>();
+        for (Node node : root.getDescendants()) {
+            if (node instanceof Paragraph && node.getParent() instanceof ListItem) paragraphs.add((Paragraph) node);
+        }
+        for (Paragraph paragraph : paragraphs) {
+            List<BasedSequence> lines = paragraph.getContentLines();
+            for (int header = 1; header + 1 < lines.size(); header++) {
+                String divider = lines.get(header + 1).toString().trim();
+                if (!lines.get(header).toString().contains("|") || !divider.matches("[ |:\\t-]+")
+                        || !divider.contains("-")) continue;
+                Node suffix = parser.parse(lines.get(header).baseSubSequence(
+                        lines.get(header).getStartOffset(), lines.get(lines.size() - 1).getEndOffset()));
+                if (!(suffix.getFirstChild() instanceof TableBlock) || suffix.getFirstChild().getNext() != null) continue;
+                Node prefix = parser.parse(lines.get(0).baseSubSequence(
+                        lines.get(0).getStartOffset(), lines.get(header - 1).getEndOffset()));
+                if (!(prefix.getFirstChild() instanceof Paragraph) || prefix.getFirstChild().getNext() != null) continue;
+                // Keep the original list item and source-backed slices for both blocks.
+                paragraph.insertBefore(prefix.getFirstChild());
+                paragraph.insertBefore(suffix.getFirstChild());
+                paragraph.unlink();
+                break;
+            }
+        }
     }
 
     /** Flexmark omits some raw active HTML before the rendered HTML reaches jsoup. */
@@ -157,6 +230,14 @@ public final class FlexmarkAdapter {
         document.outputSettings().prettyPrint(false).syntax(Document.OutputSettings.Syntax.html)
                 .escapeMode(org.jsoup.nodes.Entities.EscapeMode.base);
         sanitizeChildren(document.body());
+        // Flexmark can emit an empty body for a header-only Markdown table.
+        // Node omits it. Leave author-provided HTML tables as parsed.
+        for (Element table : generatedTables.keySet()) {
+            for (Element section : table.children()) {
+                if ("tbody".equals(section.normalName()) && section.childrenSize() == 0
+                        && section.text().isEmpty()) section.remove();
+            }
+        }
         GeneratedTableWhitespace.addRequiredWhitespace(generatedTables);
         String sanitized = document.body().html();
         sanitized = sanitized.replaceAll("(?i)(<input\\b[^>]*>)&nbsp;", "$1 ");
@@ -192,12 +273,34 @@ public final class FlexmarkAdapter {
                 continue;
             }
             ImageSourceIndex.Span imageSpan = "img".equals(tag) ? imageSourceIndex.consume(element) : null;
+            String codeLanguage = "code".equals(tag) ? element.attr(codeLanguageMarker) : "";
+            element.removeAttr(codeLanguageMarker);
             sanitizeAttributes(element);
+            if (!codeLanguage.isEmpty()) element.attr("data-miku-code-language", codeLanguage);
             if ("img".equals(tag)) {
                 replaceImage(element, imageSpan);
                 continue;
             }
             sanitizeChildren(element);
+        }
+    }
+
+    private static String codeLanguage(String info) {
+        switch (info.trim().split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT)) {
+            case "md": case "markdown": return "markdown";
+            case "java": return "java";
+            case "js": case "javascript": case "ecmascript": case "node": case "nodejs": return "javascript";
+            case "ts": case "typescript": return "typescript";
+            case "py": case "python": case "python3": return "python";
+            case "css": return "css";
+            case "htm": case "html": return "html";
+            case "svg": case "xml": return "xml";
+            case "json": return "json";
+            case "shell": case "sh": case "bash": return "bash";
+            case "yml": case "yaml": return "yaml";
+            case "patch": case "diff": return "diff";
+            case "ps1": case "pwsh": case "powershell": return "powershell";
+            default: return null;
         }
     }
 
@@ -232,7 +335,7 @@ public final class FlexmarkAdapter {
             }
             if ("a".equals(tag) && "id".equals(key) && value.matches("miku-fnref-[A-Za-z0-9_.:-]+(?:-[0-9]+)?")) keep = true;
             if ("a".equals(tag) && "aria-describedby".equals(key) && "miku-footnote-label".equals(value)) keep = true;
-            if ("a".equals(tag) && "aria-label".equals(key) && value.matches("Back to reference [0-9]+")) keep = true;
+            if ("a".equals(tag) && "aria-label".equals(key) && value.matches("Back to reference [0-9]+(?:-[0-9]+)?")) keep = true;
             if ("img".equals(tag) && "src".equals(key)) keep = true;
             if ("img".equals(tag) && "alt".equals(key)) keep = true;
             if ("img".equals(tag) && ("width".equals(key) || "height".equals(key)) && positiveInteger(value)) keep = true;
@@ -342,81 +445,66 @@ public final class FlexmarkAdapter {
         for (Node node : root.getDescendants()) {
             if (node instanceof FootnoteBlock) {
                 FootnoteBlock block = (FootnoteBlock) node;
-                labels.put(block.getFootnoteOrdinal() + 1, block.getText().toString().trim());
+                if (block.isReferenced()) labels.put(block.getFootnoteOrdinal(), block.getText().toString().trim());
             }
         }
         return labels;
     }
 
-    private String adaptFootnotes(String html, Map<Integer, String> labels, Node root) {
+    private String adaptFootnotes(String html, Map<Integer, String> labels) {
         String open = "<div class=\"footnotes\">";
         int container = html.indexOf(open);
         if (container < 0) return html;
 
-        Map<Integer, String> firstReference = new LinkedHashMap<Integer, String>();
-        List<String> referenceIds = new ArrayList<String>();
-        Map<String, Integer> occurrences = new LinkedHashMap<String, Integer>();
-        for (Node node : root.getDescendants()) {
-            if (!(node instanceof Footnote)) continue;
-            Footnote footnote = (Footnote) node;
-            int ordinal = footnote.getReferenceOrdinal() + 1;
-            String label = labels.get(ordinal);
+        Matcher references = Pattern.compile(
+                "<sup id=\"fnref-([0-9]+)(?:-([0-9]+))?\"><a class=\"footnote-ref\" href=\"#fn-\\1\">([0-9]+)</a></sup>")
+                .matcher(html.substring(0, container));
+        StringBuffer body = new StringBuffer();
+        while (references.find()) {
+            String label = labels.get(Integer.parseInt(references.group(1)));
             if (label == null || label.isEmpty()) continue;
-            int occurrence = occurrences.containsKey(label) ? occurrences.get(label) + 1 : 1;
-            occurrences.put(label, occurrence);
-            String id = "miku-fnref-" + label + (occurrence == 1 ? "" : "-" + occurrence);
-            if (!firstReference.containsKey(ordinal)) firstReference.put(ordinal, id);
-            referenceIds.add(id);
+            String id = footnoteReferenceId(label, references.group(2));
+            String replacement = "<sup><a href=\"#miku-fn-" + HtmlEscape.attribute(label) + "\" id=\"" + id
+                    + "\" aria-describedby=\"miku-footnote-label\">" + references.group(3) + "</a></sup>";
+            references.appendReplacement(body, Matcher.quoteReplacement(replacement));
         }
+        references.appendTail(body);
 
-        Pattern footnoteTarget = Pattern.compile("(?i)(href=\"#|id=\")(fn(?:ref)?)-([0-9]+)(\")");
-        Matcher targets = footnoteTarget.matcher(html);
+        String footnotes = html.substring(container);
+        Matcher targets = Pattern.compile("<li id=\"fn-([0-9]+)\">").matcher(footnotes);
         StringBuffer rewritten = new StringBuffer();
         while (targets.find()) {
-            int ordinal = Integer.parseInt(targets.group(3));
-            String label = labels.get(ordinal);
+            String label = labels.get(Integer.parseInt(targets.group(1)));
             if (label == null || label.isEmpty()) continue;
-            String target = "fnref".equalsIgnoreCase(targets.group(2))
-                    ? firstReference.get(ordinal) : "miku-fn-" + label;
-            if (target == null) continue;
-            targets.appendReplacement(rewritten, Matcher.quoteReplacement(targets.group(1) + target + targets.group(4)));
+            targets.appendReplacement(rewritten, Matcher.quoteReplacement("<li id=\"miku-fn-" + HtmlEscape.attribute(label) + "\">"));
         }
         targets.appendTail(rewritten);
-        html = rewritten.toString();
 
-        Pattern footnoteReference = Pattern.compile("(?is)<sup id=\"miku-fnref-([^\"]+)\"><a class=\"footnote-ref\" href=\"([^\"]+)\">(.*?)</a></sup>");
-        Matcher references = footnoteReference.matcher(html);
-        StringBuffer movedReferenceIds = new StringBuffer();
-        while (references.find()) {
-            String replacement = "<sup><a href=\"" + references.group(2) + "\" id=\"miku-fnref-" + references.group(1)
-                    + "\" aria-describedby=\"miku-footnote-label\">" + references.group(3) + "</a></sup>";
-            references.appendReplacement(movedReferenceIds, Matcher.quoteReplacement(replacement));
-        }
-        references.appendTail(movedReferenceIds);
-        html = movedReferenceIds.toString();
-        Pattern backReference = Pattern.compile("(?i)<a href=\"#miku-fnref-([^\"]+)\" class=\"footnote-backref\">");
-        Matcher backReferences = backReference.matcher(html);
-        StringBuffer labeledBackReferences = new StringBuffer();
-        Map<String, Integer> backReferenceCounts = new LinkedHashMap<String, Integer>();
+        Matcher backReferences = Pattern.compile(
+                "<a href=\"#fnref-([0-9]+)(?:-([0-9]+))?\" class=\"footnote-backref\">.*?</a>").matcher(rewritten);
+        StringBuffer labeled = new StringBuffer();
         while (backReferences.find()) {
-            String label = backReferences.group(1);
-            int count = backReferenceCounts.containsKey(label) ? backReferenceCounts.get(label) + 1 : 1;
-            backReferenceCounts.put(label, count);
-            backReferences.appendReplacement(labeledBackReferences, Matcher.quoteReplacement(
-                    "<a href=\"#miku-fnref-" + label + "\" aria-label=\"Back to reference " + count + "\">"));
+            String ordinal = backReferences.group(1);
+            String label = labels.get(Integer.parseInt(ordinal));
+            if (label == null || label.isEmpty()) continue;
+            String repeat = backReferences.group(2);
+            int occurrence = repeat == null ? 1 : Integer.parseInt(repeat) + 1;
+            String suffix = occurrence == 1 ? "" : "-" + occurrence;
+            String marker = occurrence == 1 ? "↩" : "↩<sup>" + occurrence + "</sup>";
+            backReferences.appendReplacement(labeled, Matcher.quoteReplacement(
+                    "<a href=\"#" + footnoteReferenceId(label, repeat) + "\" aria-label=\"Back to reference "
+                    + ordinal + suffix + "\">" + marker + "</a>"));
         }
-        backReferences.appendTail(labeledBackReferences);
-        html = labeledBackReferences.toString();
-
+        backReferences.appendTail(labeled);
         Matcher inlineBackReferences = Pattern.compile(
-                "</p>\\s*(<a href=\"#miku-fnref-[^\"]+\" aria-label=\"Back to reference [0-9]+\">.*?</a>)").matcher(html);
+                "</p>((?:\\s*<a href=\"#miku-fnref-[^\"]+\" aria-label=\"Back to reference [0-9-]+\">.*?</a>)+)").matcher(labeled);
         StringBuffer inlineFootnotes = new StringBuffer();
         while (inlineBackReferences.find()) {
-            inlineBackReferences.appendReplacement(inlineFootnotes,
-                    Matcher.quoteReplacement(" " + inlineBackReferences.group(1) + "</p>"));
+            String links = inlineBackReferences.group(1).trim().replaceAll("</a>\\s*<a ", "</a> <a ");
+            inlineBackReferences.appendReplacement(inlineFootnotes, Matcher.quoteReplacement(" " + links + "</p>"));
         }
         inlineBackReferences.appendTail(inlineFootnotes);
-        html = inlineFootnotes.toString();
+        html = body.toString() + inlineFootnotes;
 
         container = html.indexOf(open);
         String footnoteContent = html.substring(container + open.length())
@@ -427,6 +515,10 @@ public final class FlexmarkAdapter {
         Diagnostics.add(diagnostics, "warning", "W_HTML_SANITIZED",
                 "An unsupported HTML tag was unwrapped: section.", null, null);
         return html;
+    }
+
+    private static String footnoteReferenceId(String label, String repeat) {
+        return "miku-fnref-" + HtmlEscape.attribute(label) + (repeat == null ? "" : "-" + (Integer.parseInt(repeat) + 1));
     }
 
     private static String normalizeGeneratedHtml(String html) {

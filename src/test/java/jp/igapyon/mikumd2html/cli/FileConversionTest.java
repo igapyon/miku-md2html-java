@@ -15,6 +15,50 @@ import static org.junit.jupiter.api.Assertions.*;
 class FileConversionTest {
     @TempDir Path temp;
 
+    @Test void preservesDestinationCreatedImmediatelyBeforeNoForceCommit() throws Exception {
+        for (boolean competeForReport : new boolean[] {false, true}) {
+            String suffix = competeForReport ? "-report" : "-html";
+            Path input = Files.write(temp.resolve("article" + suffix + ".md"),
+                    "# Article\n".getBytes(StandardCharsets.UTF_8));
+            Path output = temp.resolve("article" + suffix + ".html");
+            Path report = temp.resolve("report" + suffix + ".json");
+            Path competitor = temp.toRealPath().resolve((competeForReport ? report : output).getFileName());
+            byte[] original = "written by another process".getBytes(StandardCharsets.UTF_8);
+            List<Path> stages = new ArrayList<>();
+            FileConversion.OutputFileOperations operations = new FileConversion.OutputFileOperations() {
+                @Override public Path stage(Path target, byte[] bytes, String code) {
+                    Path staged = FileConversion.FILE_OPERATIONS.stage(target, bytes, code);
+                    stages.add(staged);
+                    return staged;
+                }
+                @Override public void commit(Path staged, Path target, boolean force, String code) {
+                    if (target.equals(competitor)) {
+                        try { Files.write(target, original, java.nio.file.StandardOpenOption.CREATE_NEW); }
+                        catch (java.io.IOException ex) { throw new AssertionError(ex); }
+                    }
+                    FileConversion.FILE_OPERATIONS.commit(staged, target, force, code);
+                }
+                @Override public void cleanup(Path staged) { FileConversion.FILE_OPERATIONS.cleanup(staged); }
+            };
+            ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+            ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+            assertEquals(1, FileConversion.run(options(input, output, report), stream(stdout), stream(stderr), operations));
+            assertArrayEquals(original, Files.readAllBytes(competitor));
+            assertEquals(0, stdout.size());
+            String diagnostics = new String(stderr.toByteArray(), StandardCharsets.UTF_8);
+            if (competeForReport) {
+                assertTrue(diagnostics.contains("E_REPORT_WRITE"));
+                assertTrue(diagnostics.contains("JSON report destination was created while the conversion was running."));
+                assertTrue(new String(Files.readAllBytes(output), StandardCharsets.UTF_8).contains("<h1"));
+            } else {
+                assertTrue(diagnostics.contains("E_OUTPUT_EXISTS"));
+                assertTrue(diagnostics.contains("HTML destination was created while the conversion was running."));
+                assertTrue(new String(Files.readAllBytes(report), StandardCharsets.UTF_8).contains("\"success\": false"));
+            }
+            for (Path staged : stages) assertFalse(Files.exists(staged));
+        }
+    }
+
     @Test void reportStageFailureDoesNotPublishHtmlAndWritesFailureReport() throws Exception {
         Path input = temp.resolve("article.md");
         Path output = temp.resolve("article.html");
@@ -191,6 +235,56 @@ class FileConversionTest {
         assertArrayEquals(originalImage, Files.readAllBytes(image));
         assertArrayEquals(originalImage, Files.readAllBytes(report));
         assertFalse(Files.exists(output));
+        assertTrue(new String(stderr.toByteArray(), StandardCharsets.UTF_8).contains("E_OUTPUT_COLLISION"));
+    }
+
+    @Test void failedEmbedEstimateCannotOverwriteReferencedImageWithReport() throws Exception {
+        Path input = temp.resolve("budget.md");
+        Path output = temp.resolve("budget.html");
+        Path image = temp.resolve("asset.png");
+        byte[] original = new byte[800000];
+        original[0] = (byte) 0x89;
+        original[1] = 0x50;
+        original[2] = 0x4e;
+        original[3] = 0x47;
+        Files.write(image, original);
+        Files.write(input, "![image](asset.png)\n".getBytes(StandardCharsets.UTF_8));
+        CliOptions forced = new CliOptions(input, output, null, null, null, false,
+                1L * 1_048_576L, image, true, "embed");
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+
+        int exit = FileConversion.run(forced, stream(new ByteArrayOutputStream()), stream(stderr));
+
+        assertEquals(1, exit);
+        assertArrayEquals(original, Files.readAllBytes(image));
+        assertFalse(Files.exists(output));
+        assertTrue(new String(stderr.toByteArray(), StandardCharsets.UTF_8).contains("E_OUTPUT_COLLISION"));
+    }
+
+    @Test void rejectsImageCollisionIntroducedWhileOutputIsStaged() throws Exception {
+        Path input = Files.write(temp.resolve("race.md"), "![image](asset.png)\n".getBytes(StandardCharsets.UTF_8));
+        Path image = temp.resolve("asset.png");
+        Path output = temp.resolve("race.html");
+        byte[] original = new byte[] {1, 2, 3, 4};
+        Files.write(image, original);
+        FileConversion.OutputFileOperations operations = new FileConversion.OutputFileOperations() {
+            @Override public Path stage(Path target, byte[] bytes, String code) {
+                Path staged = FileConversion.FILE_OPERATIONS.stage(target, bytes, code);
+                try { Files.createLink(target, image); }
+                catch (java.io.IOException ex) { throw new AssertionError(ex); }
+                return staged;
+            }
+            @Override public void commit(Path staged, Path target, boolean force, String code) {
+                FileConversion.FILE_OPERATIONS.commit(staged, target, force, code);
+            }
+            @Override public void cleanup(Path staged) { FileConversion.FILE_OPERATIONS.cleanup(staged); }
+        };
+        CliOptions forced = new CliOptions(input, output, null, null, null, false,
+                16L * 1_048_576L, null, true, "reference");
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int exit = FileConversion.run(forced, stream(new ByteArrayOutputStream()), stream(stderr), operations);
+        assertEquals(1, exit);
+        assertArrayEquals(original, Files.readAllBytes(image));
         assertTrue(new String(stderr.toByteArray(), StandardCharsets.UTF_8).contains("E_OUTPUT_COLLISION"));
     }
 
