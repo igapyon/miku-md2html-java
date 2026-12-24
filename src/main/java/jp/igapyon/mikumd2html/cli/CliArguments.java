@@ -13,7 +13,7 @@ public final class CliArguments {
     private static final Set<String> BOOLEAN_OPTIONS = new HashSet<String>();
     static {
         VALUE_OPTIONS.add("--out"); VALUE_OPTIONS.add("--title"); VALUE_OPTIONS.add("--lang");
-        VALUE_OPTIONS.add("--asset-root"); VALUE_OPTIONS.add("--max-output-mib"); VALUE_OPTIONS.add("--report-json"); VALUE_OPTIONS.add("--image-mode");
+        VALUE_OPTIONS.add("--asset-root"); VALUE_OPTIONS.add("--max-output-mib"); VALUE_OPTIONS.add("--report-json"); VALUE_OPTIONS.add("--image-mode"); VALUE_OPTIONS.add("--theme");
         VALUE_OPTIONS.add("--toc-depth");
         BOOLEAN_OPTIONS.add("--preserve-front-matter");
         BOOLEAN_OPTIONS.add("--no-toc"); BOOLEAN_OPTIONS.add("--force");
@@ -57,6 +57,8 @@ public final class CliArguments {
         if (title != null && title.trim().isEmpty()) throw new CliUsageException("--title must not be blank.");
         String lang = values.get("--lang");
         if (lang != null && !lang.trim().matches("[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*")) throw new CliUsageException("--lang must be an ASCII language tag such as ja or en-US.");
+        String theme = values.getOrDefault("--theme", "default");
+        if (!"default".equals(theme) && !"ember".equals(theme) && !"harbor".equals(theme)) throw new CliUsageException("--theme must be default, ember, or harbor.");
         String imageMode = values.containsKey("--image-mode") ? values.get("--image-mode") : "reference";
         if (!"reference".equals(imageMode) && !"embed".equals(imageMode)) throw new CliUsageException("--image-mode must be reference or embed.");
         String maxText = values.containsKey("--max-output-mib") ? values.get("--max-output-mib") : "100";
@@ -69,6 +71,6 @@ public final class CliArguments {
         return new CliOptions(Paths.get(input), Paths.get(output), title == null ? null : title.trim(), lang == null ? null : lang.trim(),
                 values.containsKey("--asset-root") ? Paths.get(values.get("--asset-root")) : null, flags.contains("--no-toc"),
                 mib * 1_048_576L, values.containsKey("--report-json") ? Paths.get(values.get("--report-json")) : null,
-                flags.contains("--force"), imageMode, Integer.parseInt(tocDepth), flags.contains("--preserve-front-matter"));
+                flags.contains("--force"), imageMode, Integer.parseInt(tocDepth), flags.contains("--preserve-front-matter"), theme);
     }
 }

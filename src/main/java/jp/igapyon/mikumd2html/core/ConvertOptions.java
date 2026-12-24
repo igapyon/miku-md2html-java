@@ -14,6 +14,7 @@ public final class ConvertOptions {
     private long maxOutputBytes = 100L * 1024L * 1024L;
     private AssetResolver assets;
     private String imageMode = "reference";
+    private String theme = "default";
 
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
@@ -25,6 +26,8 @@ public final class ConvertOptions {
     public void setMaxOutputBytes(long maxOutputBytes) { this.maxOutputBytes = maxOutputBytes; }
     public AssetResolver getAssets() { return assets; }
     public void setAssets(AssetResolver assets) { this.assets = assets; }
+    public String getTheme() { return theme; }
+    public void setTheme(String theme) { this.theme = theme; }
     public String getImageMode() { return imageMode; }
     public void setImageMode(String imageMode) { this.imageMode = imageMode; }
 }

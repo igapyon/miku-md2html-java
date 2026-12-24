@@ -21,7 +21,7 @@
 - Pinned Node runtime bundle SHA-256:
   `4c5aaeac024b5c31c003e2df40d66d8e8d2e5ad4a4fbe4c2222619c83290f16c`.
 - Local read-only checkout used for source and oracle work: `../miku-md2html`.
-- Product artifact version and current compatibility target are both `0.7.2`. See [upstream snapshot](upstream-snapshot.md).
+- Product artifact version and current compatibility target are both `0.7.3`. See [upstream snapshot](upstream-snapshot.md).
 - Sister Java references checked: `../miku-md2docx-java` and
   `../miku-md2pptx-java`. They inform the single-module runtime, testable CLI,
   Java 8 floor, fat JAR, source artifact, and release workflow shape. Product
@@ -34,12 +34,24 @@
 ```sh
 mvn -f pom.xml test
 mvn -f pom.xml package
-java -jar target/miku-md2html-java-0.7.2.jar --version
-bash scripts/smoke-packaged-runtime.sh target/miku-md2html-java-0.7.2.jar 0.7.2
+java -jar target/miku-md2html-java-0.7.3.jar --version
+bash scripts/smoke-packaged-runtime.sh target/miku-md2html-java-0.7.3.jar 0.7.3
 node scripts/capture-node-parity.mjs
 node scripts/capture-node-table-whitespace-parity.mjs --upstream ../miku-md2html
-node scripts/compare-node-java.mjs target/miku-md2html-java-0.7.2.jar
+node scripts/compare-node-java.mjs target/miku-md2html-java-0.7.3.jar
 ```
+
+To compare Node 0.7.3 and Java 0.7.3, build the Node bundle in the sibling
+checkout with `npm run build:bundle` and package the Java JAR with
+`mvn package`. Then run:
+
+```sh
+node scripts/compare-node-v0.7.3-java.mjs ../miku-md2html/bundle/miku-md2html.mjs target/miku-md2html-java-0.7.3.jar
+```
+
+The comparison checks the help title and shared help text, theme output,
+and invalid theme handling.
+
 
 The Node capture/comparison scripts are maintainer tools. Regular JUnit tests
 use tracked fixtures and do not require Node. The packaged runtime smoke copies

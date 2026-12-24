@@ -22,4 +22,12 @@ class CliArgumentsTest {
         assertThrows(CliUsageException.class, () -> CliArguments.parse(new String[] { "guide.md", "--out", "a.html", "--image-mode", "embed", "--image-mode", "reference" }));
         assertThrows(CliUsageException.class, () -> CliArguments.parse(new String[] { "guide.md", "--out", "a.html", "--image-mode" }));
     }
+
+    @Test void validatesThemeSelection() throws Exception {
+        assertEquals("default", CliArguments.parse(new String[] { "guide.md", "--out", "a.html" }).theme);
+        for (String theme : new String[] { "default", "ember", "harbor" }) {
+            assertEquals(theme, CliArguments.parse(new String[] { "guide.md", "--out", "a.html", "--theme=" + theme }).theme);
+        }
+        assertThrows(CliUsageException.class, () -> CliArguments.parse(new String[] { "guide.md", "--out", "a.html", "--theme", "invalid" }));
+    }
 }

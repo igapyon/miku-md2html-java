@@ -2,7 +2,7 @@
 
 ## Node 0.7.2 follow-up
 
-The Java artifact and upstream compatibility target are both `0.7.2`.
+The Java artifact and upstream compatibility target are now `0.7.3`.
 See the [follow-up plan](docs/upstream-v0.7.2-followup-plan.md) for the pinned
 upstream commit and the [migration status](docs/remaining-migration-items.md)
 for verification and known differences.

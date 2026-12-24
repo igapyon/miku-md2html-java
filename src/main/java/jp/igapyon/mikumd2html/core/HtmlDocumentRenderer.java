@@ -17,11 +17,11 @@ public final class HtmlDocumentRenderer {
 
     public String render(String articleHtml, String toc, String title, String lang, String description, String imageMode) {
         if (articleHtml == null) articleHtml = "";
-        return render(articleHtml, toc, title, lang, description, imageMode, null);
+        return render(articleHtml, toc, title, lang, description, imageMode, null, "default");
     }
 
     String render(String articleHtml, String toc, String title, String lang, String description,
-            String imageMode, String sourceFrontMatter) {
+            String imageMode, String sourceFrontMatter, String theme) {
         int headingEnd = toc != null && !toc.isEmpty() ? HtmlStructuralWhitespace.firstTopLevelH1End(articleHtml) : -1;
         boolean tocAfterH1 = headingEnd >= 0;
         String articleContent = articleHtml;
@@ -43,7 +43,9 @@ public final class HtmlDocumentRenderer {
         String csp = "default-src 'none'; " + imagePolicy + "style-src 'unsafe-inline'; script-src 'sha256-"
                 + hash + "'; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
         StringBuilder html = new StringBuilder();
-        html.append("<!doctype html>\n<html lang=\"").append(HtmlEscape.attribute(lang)).append("\">\n<head>\n")
+        html.append("<!doctype html>\n<html lang=\"").append(HtmlEscape.attribute(lang)).append("\"")
+                .append("default".equals(theme) ? "" : " data-miku-theme=\"" + HtmlEscape.attribute(theme) + "\"")
+                .append(">\n<head>\n")
                 .append("<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
                 .append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(HtmlEscape.attribute(csp)).append("\">\n");
         if (description != null && !description.isEmpty()) html.append("<meta name=\"description\" content=\"").append(HtmlEscape.attribute(description)).append("\">\n");
